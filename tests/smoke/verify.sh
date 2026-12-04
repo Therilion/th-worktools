@@ -34,7 +34,7 @@ run_verify() {
   out="$(PATH="$p" "$VERIFY" "$@" 2>&1)" || rc=$?
 }
 
-name="tras install.sh --link-here --yes, verify.sh da ok en la ruta fija, el skill en Claude y agy, th-wt, git y jq, sale con 0 y no cambia HOME"
+name="tras install.sh --link-here --yes, verify.sh da ok en la ruta fija, los skills en Claude y agy, th-wt, th-ctx, git y jq, sale con 0 y no cambia HOME"
 reset_home
 run_install "$BOTH" --link-here --yes
 [ "$rc" = 0 ] || fail "$name: la instalación salió con $rc: [$out]"
@@ -43,8 +43,11 @@ run_verify "$BINP"
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 expected="$(printf '%s\n' \
   "ok     $HOME/.local/share/th-worktools" \
+  "ok     $HOME/.claude/skills/th-repo-context" \
+  "ok     $HOME/.gemini/config/skills/th-repo-context" \
   "ok     $HOME/.claude/skills/th-worktree" \
   "ok     $HOME/.gemini/config/skills/th-worktree" \
+  "ok     $HOME/.local/bin/th-ctx" \
   "ok     $HOME/.local/bin/th-wt" \
   "ok     git" \
   "ok     jq" \
@@ -93,7 +96,7 @@ run_install "$BOTH" --link-here --yes
 [ "$rc" = 0 ] || fail "$name: la instalación salió con $rc: [$out]"
 run_verify "$BOTH"
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
-case "$out" in *"warning: $HOME/.local/bin is not in PATH; th-wt will not run from the terminal"*) ;; *) fail "$name: falta el aviso: [$out]" ;; esac
+case "$out" in *"warning: $HOME/.local/bin is not in PATH; th-wt and th-ctx will not run from the terminal"*) ;; *) fail "$name: falta el aviso: [$out]" ;; esac
 case "$out" in *"all ok"*) ;; *) fail "$name: falta 'all ok': [$out]" ;; esac
 pass "$name"
 

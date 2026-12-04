@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+src="${BASH_SOURCE[0]}"
+case "$src" in */*) ;; *) src="./$src" ;; esac
+while [ -L "$src" ]; do
+  dir="$(cd -P "${src%/*}" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+SCRIPT_DIR="$(cd -P "${src%/*}" && pwd)"
+# shellcheck source=lib.sh source-path=SCRIPTDIR
+. "$SCRIPT_DIR/lib.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: th-ctx index [--path <dir>] [--json]
+       th-ctx [index] -h | --help
+
+index  List the repo's markdown docs (.md and .mdx, also behind symlinks such as a linked .wiki) with title, first paragraph (up to 160 characters), line count and estimated tokens (bytes / 4). Read-only and offline. Run it from anywhere in a repo or worktree.
+
+  --path <dir>  Index only this directory, relative to the repo root (no '..', not absolute).
+  --json        Write one JSON object to stdout: {root, path, budget, grouped, docs, groups}.
+
+Without --json, one row per document goes to stdout: <path>  ~<tokens>  <title> — <summary>. Rows are sorted by path. Pruned directories: .git node_modules .codegraph vendor dist build target .venv .next coverage. Files named .env* are never listed.
+USAGE
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  index) ;;
+  -h|--help) usage; exit 0 ;;
+  "") bad_usage "missing subcommand" ;;
+  *) bad_usage "unknown subcommand: $cmd" ;;
+esac
+
+for dep in git jq; do
+  command -v "$dep" >/dev/null || die 3 "missing dependency: $dep"
+done
+
+shift
+case "$cmd" in
+  index)
+    # shellcheck source=index.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/index.sh"
+    ctx_index "$@" ;;
+esac
