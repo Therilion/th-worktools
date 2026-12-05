@@ -5,11 +5,12 @@ set -euo pipefail
 . "$(dirname "$0")/../lib.sh"
 
 # Fixture: repo con markdown en la raíz, docs/, una .wiki enlazada (symlink a un directorio fuera del repo y sin trackear),
-# directorios podados, un .env.md y varios casos de título y resumen en cases/.
+# directorios podados (también las carpetas de agentes), un .env.md y varios casos de título y resumen en cases/.
 R="$TMP/ctx"
 WIKI="$HOME/wikisrc"
 git init -q -b main "$R"
-mkdir -p "$R/docs/build" "$R/cases" "$R/node_modules" "$R/dist" "$R/sub/dir" "$WIKI/sub"
+mkdir -p "$R/docs/build" "$R/cases" "$R/node_modules" "$R/dist" "$R/sub/dir" "$WIKI/sub" \
+  "$R/.agents/skills/s" "$R/.cursor/rules" "$R/.opencode/skills/s"
 touch "$R/sub/dir/.keep"
 printf '# Demo\n\nProyecto de ejemplo.\n' > "$R/README.md"
 printf '# Guía\n\nCómo empezar.\n' > "$R/docs/guide.md"
@@ -17,6 +18,7 @@ printf '# Referencia\n\nLa API.\n' > "$R/docs/ref.mdx"
 printf '# Podado\n\nNo debe salir.\n' > "$R/node_modules/x.md"
 printf '# Podado\n\nNo debe salir.\n' > "$R/docs/build/z.md"
 printf '# Podado\n\nNo debe salir.\n' > "$R/dist/y.md"
+for d in .agents/skills/s .cursor/rules .opencode/skills/s; do printf '# Skill\n\nNo debe salir.\n' > "$R/$d/SKILL.md"; done
 printf '# Secreto\n\nNo debe salir.\n' > "$R/.env.md"
 printf '# Wiki A\n\nPágina de la wiki.\n' > "$WIKI/a.md"
 printf '# Wiki B\n\nPágina anidada.\n' > "$WIKI/sub/b.md"
@@ -62,7 +64,7 @@ echo hi
 Primer párrafo real.
 Sigue aquí.
 
-Otro párrafo ignorado.
+Segundo párrafo.
 MD
 git -C "$R" add -A
 git -C "$R" commit -q -m init
@@ -96,7 +98,7 @@ J="$(cd "$R/sub/dir" && "$CTX" index --json)" || fail "$name: th-ctx falló"
   || fail "$name: cabecera inesperada: $(printf '%s' "$J" | jq -c 'del(.docs)')"
 pass "$name"
 
-name="docs son los .md/.mdx de la raíz, docs/ y la .wiki, por ruta, sin podados ni .env*"
+name="docs son los .md/.mdx de la raíz, docs/ y la .wiki, por ruta, sin podados (tampoco .agents, .cursor ni .opencode) ni .env*"
 got="$(printf '%s' "$J" | jq -r '.docs[].path')"
 [ "$got" = "$EXPECTED_PATHS" ] || fail "$name: [$got]"
 pass "$name"
@@ -134,12 +136,12 @@ name="title del nombre sin extensión si no hay ninguno"
 pass "$name"
 
 name="summary salta encabezados, código, comentarios, badges, imágenes y tablas"
-[ "$(field cases/skip.md summary)" = "Primer párrafo real. Sigue aquí." ] || fail "$name: [$(field cases/skip.md summary)]"
-[ "$(field cases/endskip.md summary)" = "Texto uno." ] || fail "$name: una tabla corta el párrafo: [$(field cases/endskip.md summary)]"
+[ "$(field cases/skip.md summary)" = "Primer párrafo real. Sigue aquí. · Segundo párrafo." ] || fail "$name: [$(field cases/skip.md summary)]"
+[ "$(field cases/endskip.md summary)" = "Texto uno. · Texto dos." ] || fail "$name: una tabla corta el párrafo: [$(field cases/endskip.md summary)]"
 pass "$name"
 
 name="summary quita el > de las citas y une el párrafo en una línea"
-[ "$(field cases/quote.md summary)" = "Cita línea uno línea dos" ] || fail "$name: [$(field cases/quote.md summary)]"
+[ "$(field cases/quote.md summary)" = "Cita línea uno línea dos · segundo bloque" ] || fail "$name: [$(field cases/quote.md summary)]"
 [ "$(field cases/nonl.md summary)" = "uno dos" ] || fail "$name: [$(field cases/nonl.md summary)]"
 pass "$name"
 
@@ -441,6 +443,38 @@ printf '#\n# #\n\n# Título real\n\nTexto.\n' > "$E/heading-empty.md"
 
 name="los controles C1 (U+009B) de title y summary también salen como espacios"
 [ "$(edge c1.md title)" = "A B" ] || fail "$name: title=[$(edge c1.md title)]"
+pass "$name"
+
+a99="$(printf 'á%.0s' $(seq 99))"
+a100="$(printf 'á%.0s' $(seq 100))"
+x90="$(printf 'x%.0s' $(seq 90))"
+y90="$(printf 'y%.0s' $(seq 90))"
+y67="$(printf 'y%.0s' $(seq 67))"
+s60="$(printf 's%.0s' $(seq 60))"
+t60="$(printf 't%.0s' $(seq 60))"
+printf '%s\n\nSegundo.\n' "$a99" > "$E/join-99.md"
+printf '%s\n\nSegundo.\n' "$a100" > "$E/join-100.md"
+printf 'Uno.\n\nDos.\n\nTres.\n\nCuatro.\n' > "$E/join-three.md"
+printf '%s\n\n%s\n\nTercero.\n' "$s60" "$t60" > "$E/join-stop.md"
+printf '# Demo\n\nVersion: 5.1.0\n\n## Instalar\n\nUsa el script.\n' > "$E/join-heading.md"
+printf '%s\n\n%s\n' "$x90" "$y90" > "$E/join-cut.md"
+
+name="un resumen de menos de 100 caracteres se une al párrafo siguiente con ' · '; con 100 no (cuenta caracteres, no bytes)"
+[ "$(edge join-99.md summary)" = "$a99 · Segundo." ] || fail "$name: 99: [$(edge join-99.md summary)]"
+[ "$(edge join-100.md summary)" = "$a100" ] || fail "$name: 100: [$(edge join-100.md summary)]"
+pass "$name"
+
+name="se unen como mucho 3 párrafos, y no se une otro en cuanto llega a 100"
+[ "$(edge join-three.md summary)" = "Uno. · Dos. · Tres." ] || fail "$name: tres: [$(edge join-three.md summary)]"
+[ "$(edge join-stop.md summary)" = "$s60 · $t60" ] || fail "$name: para: [$(edge join-stop.md summary)]"
+pass "$name"
+
+name="el párrafo siguiente se une aunque haya un encabezado en medio"
+[ "$(edge join-heading.md summary)" = "Version: 5.1.0 · Usa el script." ] || fail "$name: [$(edge join-heading.md summary)]"
+pass "$name"
+
+name="el corte a 160 caracteres se aplica después de unir"
+[ "$(edge join-cut.md summary)" = "$x90 · ${y67}…" ] || fail "$name: [$(edge join-cut.md summary)]"
 pass "$name"
 
 name="un encabezado # sin texto no impide un # Título posterior"

@@ -11,6 +11,37 @@ bad_arg() {
   esac
 }
 
+# Reads the user's ctx.conf into $CTX_EXCLUDE: one find test per 'exclude' line (a name prunes that directory at any depth, a path prunes only ./<path>).
+# Parsed line by line, never sourced; '#' and empty lines are ignored, CRLF is tolerated; a bad line exits 4. No file: nothing excluded.
+read_ctx_conf() {
+  local conf="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/ctx.conf" line action p extra n=0
+  CTX_EXCLUDE=()
+  [ -e "$conf" ] || return 0
+  { [ -f "$conf" ] && [ -r "$conf" ]; } || die 4 "cannot read $conf"
+  # the last line may lack a newline
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    action="" p="" extra=""
+    read -r action p extra <<<"$line"
+    case "$action" in
+      ""|"#"*) continue ;;
+      exclude) ;;
+      *) die 4 "$conf:$n: unknown action '$action' (only 'exclude' is supported)" ;;
+    esac
+    { [ -n "$p" ] && [ -z "$extra" ]; } || die 4 "$conf:$n: expected 'exclude <dir>'"
+    # wrapping in slashes catches absolute paths, '.', '..', empty segments and a trailing slash in one pattern
+    case "/$p/" in
+      //*|*//*|*/./*|*/../*) die 4 "$conf:$n: exclude must be a directory name or a path relative to the repo root, without '.', '..' or empty segments and without a trailing slash: $p" ;;
+    esac
+    case "$p" in
+      *[*?[]*) die 4 "$conf:$n: globs are not supported: $p" ;;
+      */*) CTX_EXCLUDE+=( -o -path "./$p" ) ;;
+      *) CTX_EXCLUDE+=( -o -name "$p" ) ;;
+    esac
+  done < "$conf"
+}
+
 # Sets $root to the top level of the current repo or worktree.
 resolve_root() {
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || die 4 "not a git repository: $PWD"

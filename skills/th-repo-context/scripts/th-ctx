@@ -17,12 +17,12 @@ usage() {
 Usage: th-ctx index [--path <dir>] [--json]
        th-ctx [index] -h | --help
 
-index  List the repo's markdown docs (.md and .mdx, also behind symlinks such as a linked .wiki) with title, first paragraph (up to 160 characters), line count and estimated tokens (bytes / 4). Read-only and offline. Run it from anywhere in a repo or worktree.
+index  List the repo's markdown docs (.md and .mdx, also behind symlinks such as a linked .wiki) with title, summary, line count and estimated tokens (bytes / 4). Read-only and offline. Run it from anywhere in a repo or worktree. The summary is the first paragraph; while it is under 100 characters the next one is joined with ' · ' (3 paragraphs at most), and it is cut to 160 characters.
 
   --path <dir>  Index only this directory, relative to the repo root (no '..', not absolute).
   --json        Write one JSON object to stdout: {root, path, budget, grouped, docs, groups}.
 
-Without --json, one row per document goes to stdout: <path>  ~<tokens>  <title> — <summary>. Rows are sorted by path. Pruned directories: .git node_modules .codegraph vendor dist build target .venv .next coverage. Files named .env* are never listed.
+Without --json, one row per document goes to stdout: <path>  ~<tokens>  <title> — <summary>. Rows are sorted by path. Pruned directories: .git node_modules .codegraph vendor dist build target .venv .next coverage .agents .cursor .opencode, plus one per 'exclude <name>' or 'exclude <path/from/the/repo/root>' line in ${XDG_CONFIG_HOME:-~/.config}/th-worktools/ctx.conf. Files named .env* are never listed.
 USAGE
 }
 

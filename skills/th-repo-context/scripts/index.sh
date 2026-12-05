@@ -2,7 +2,7 @@
 # shellcheck disable=SC2154 # $root is set by resolve_root in lib.sh
 
 # One awk pass over all the files (no ENDFILE or other gawk extensions: it must run on one-true-awk and mawk).
-# Runs with LC_ALL=C, so length() counts bytes. Prints one TSV row per file: path, lines, tokens, title, summary (whole paragraph; jq cuts it).
+# Runs with LC_ALL=C, so length() counts bytes. Prints one TSV row per file: path, lines, tokens, title, summary (up to 3 whole paragraphs separated by \037; jq joins and cuts them).
 # Entries are created in BEGIN from ARGV because awk never reads a line of an empty file.
 # shortcut: tokens count 1 extra byte when the last line has no newline; a file name with a newline is split in two by the line-by-line read of find's output (names with other control characters are skipped, with a warning); a `---` on line 1 with no closing one swallows the whole file as front matter. Upgrade when one shows up in a real repo.
 # An unreadable .md is left out of the index (awk warns on stderr) instead of aborting it.
@@ -28,7 +28,7 @@ function unquote(s,  n, a, b) {
   }
   return s
 }
-FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; done = 0 }
+FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0 }
 {
   cur = idx[FILENAME]
   nlines[cur] = FNR
@@ -63,12 +63,10 @@ FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; done = 0 }
   }
   else if (line ~ /^\|/ || line ~ /^!\[/ || line ~ /^\[!\[/) { }
   else skip = 0
-  if (skip || line == "") {
-    if (para) done = 1
-    para = 0
-    next
-  }
-  if (!done) { summ[cur] = (para ? summ[cur] " " : "") line; para = 1 }
+  if (skip || line == "") { para = 0; next }
+  # a new paragraph is kept only while the summary may still be under 100 characters: 400 bytes are at least 100 characters
+  if (para) summ[cur] = summ[cur] " " line
+  else if (np < 3 && length(summ[cur]) < 400) { summ[cur] = (np ? summ[cur] "\037" : "") line; np++; para = 1 }
 }
 END {
   for (i = 1; i < ARGC; i++) {
@@ -84,17 +82,24 @@ END {
 }
 AWK
 
-# The JSON docs array, built from the TSV rows on stdin. Truncation is here (not in awk) because jq counts characters, not bytes.
+# The JSON docs array, built from the TSV rows on stdin. Joining and truncation are here (not in awk) because jq counts characters, not bytes.
+# summary: the next paragraph (at most 3 in all) is joined with " · " while the text is under 100 characters; then it is cut to 160.
 # Control characters (C0, DEL and C1: ESC, U+009B and the like in third-party docs) become spaces so they never reach a terminal.
-CTX_JQ_DEF='def clean: gsub("[\\x00-\\x1f\\x7f\\x{80}-\\x{9f}]"; " ");'
+# shellcheck disable=SC2016 # $p is a jq variable
+CTX_JQ_DEF='def clean: gsub("[\\x00-\\x1f\\x7f\\x{80}-\\x{9f}]"; " ");
+  def summary: split("\u001f") | reduce .[] as $p (""; if . == "" then $p elif length < 100 then . + " · " + $p else . end);'
 CTX_JQ_DOCS='[inputs | split("\t") | {path: .[0], title: (.[3] | clean),
-  summary: (.[4] | clean | if length > 160 then .[0:160] + "…" else . end),
+  summary: (.[4] | summary | clean | if length > 160 then .[0:160] + "…" else . end),
   lines: (.[1] | tonumber), tokens: (.[2] | tonumber)}]'
 
-# Name rules shared by every walk: pruned directories, .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
-CTX_PRUNE=( \( -type d -o -type l \) \( -name .git -o -name node_modules -o -name .codegraph -o -name vendor -o -name dist
-  -o -name build -o -name target -o -name .venv -o -name .next -o -name coverage \) -prune -o )
+# Name rules shared by every walk: pruned directories (fixed, plus the 'exclude' lines of ctx.conf: see ctx_set_prune), .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
+CTX_PRUNE=()
 CTX_FILES=( -type f \( -name '*.md' -o -name '*.mdx' \) ! -name '.env*' )
+ctx_set_prune() {
+  CTX_PRUNE=( \( -type d -o -type l \) \( -name .git -o -name node_modules -o -name .codegraph -o -name vendor -o -name dist
+    -o -name build -o -name target -o -name .venv -o -name .next -o -name coverage -o -name .agents -o -name .cursor -o -name .opencode
+    ${CTX_EXCLUDE[@]+"${CTX_EXCLUDE[@]}"} \) -prune -o )
+}
 
 # Follows the untracked-or-not symlink $1 found in the walk; the decision itself is link_verdict (lib.sh), the same one --path uses.
 # Nested symlinks (inside a followed link) are never followed: -H follows only the link itself, and the walk below it prints regular files only.
@@ -141,6 +146,8 @@ ctx_index() {
     esac
   done
 
+  read_ctx_conf
+  ctx_set_prune
   resolve_root
   [ -z "$path" ] || path="$(check_path "$path")"
   : "${path:=.}"
