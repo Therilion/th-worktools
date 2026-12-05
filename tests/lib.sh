@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC2034 # lo usan los archivos que cargan este
 WT="$ROOT/skills/th-worktree/scripts/th-wt"
+# shellcheck disable=SC2034 # lo usan los archivos que cargan este
+CTX="$ROOT/skills/th-repo-context/scripts/th-ctx"
 
 # cd -P: en macOS $TMPDIR cuelga de /var (symlink) y git imprime /private/var.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/th.XXXXXX")"
