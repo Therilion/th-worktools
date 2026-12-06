@@ -114,7 +114,7 @@ done
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
-  *) err "warning: $BIN_DIR is not in PATH; th-wt will not run from the terminal" ;;
+  *) err "warning: $BIN_DIR is not in PATH; th-wt and th-ctx will not run from the terminal" ;;
 esac
 
 if [ "$PROBLEMS" -gt 0 ]; then

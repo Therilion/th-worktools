@@ -143,3 +143,14 @@ run_install "$BOTH" --link-here --yes
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ "$(readlink "$HOME/.claude/skills/th-worktree")" = "$HOME/.local/share/th-worktools/skills/th-worktree" ] || fail "$name: no se reapuntó"
 pass "$name"
+
+name="--link-here --yes enlaza el skill th-repo-context en Claude y agy y th-ctx en ~/.local/bin, todo a través de la ruta fija"
+reset_home
+run_install "$BOTH" --link-here --yes
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
+[ "$(readlink "$HOME/.claude/skills/th-repo-context")" = "$KIT/skills/th-repo-context" ] || fail "$name: skill de Claude mal enlazado"
+[ "$(readlink "$HOME/.gemini/config/skills/th-repo-context")" = "$KIT/skills/th-repo-context" ] || fail "$name: skill de agy mal enlazado"
+[ "$(readlink "$HOME/.local/bin/th-ctx")" = "$KIT/skills/th-repo-context/scripts/th-ctx" ] || fail "$name: th-ctx mal enlazado"
+[ -x "$HOME/.local/bin/th-ctx" ] || fail "$name: th-ctx no resuelve a un ejecutable"
+[ -f "$HOME/.claude/skills/th-repo-context/SKILL.md" ] || fail "$name: el skill de Claude no tiene SKILL.md"
+pass "$name"

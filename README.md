@@ -128,6 +128,18 @@ Hoy funciona desde Claude Code y Antigravity CLI (`/th-worktree new feature/logi
 
 La referencia completa (subcomandos, red, códigos de salida y `--json`) está en [`docs/th-worktree.md`](docs/th-worktree.md).
 
+## v0.2: `th-repo-context` (en curso)
+
+Genera al vuelo un índice de la documentación Markdown del repo (`*.md` y `*.mdx`, incluida la `.wiki` enlazada por `th-worktree`) con título, resumen, líneas y tamaño aproximado en tokens, para que el agente abra solo lo relevante al empezar una tarea.
+
+| Subcomando | Qué hace | Estado |
+| --- | --- | --- |
+| `index [--path <dir>] [--json]` | Lista la documentación del repo o de un subdirectorio, ordenada por ruta | disponible |
+
+Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, poda directorios como `.git`, `node_modules`, `dist` o `.cursor` y nunca indexa archivos `.env*`. Puedes excluir más carpetas en todos tus repos con líneas `exclude <dir>` en `~/.config/th-worktools/ctx.conf` (ejemplo en [`examples/config/ctx.conf`](examples/config/ctx.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-repo-context`, sin `disable-model-invocation` para que el modelo pueda invocarlo solo) o desde la terminal con `th-ctx index`.
+
+La referencia completa (extracción, salida `--json` y códigos de salida) está en [`docs/th-repo-context.md`](docs/th-repo-context.md).
+
 ## Hoja de ruta
 
 | Versión | Contenido                                                                 |
