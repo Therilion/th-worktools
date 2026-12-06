@@ -92,6 +92,26 @@ CTX_JQ_DOCS='[inputs | split("\t") | {path: .[0], title: (.[3] | clean),
   summary: (.[4] | summary | clean | if length > 160 then .[0:160] + "…" else . end),
   lines: (.[1] | tonumber), tokens: (.[2] | tonumber)}]'
 
+# The text rows, shared by the output and by the cost estimate so the two cannot drift apart.
+# shellcheck disable=SC2016 # no shell expansion inside the jq program
+CTX_JQ_ROW='def row: "\(.path | clean)  ~\(.tokens)  \(.title)" + (if .summary == "" then "" else " — \(.summary)" end);
+  def grow: "\(.path | clean)  \(.docs) \(if .docs == 1 then "doc" else "docs" end)  ~\(.tokens)";'
+# Budget (plan §6): the cost is the bytes of the text output / 4, rounded up, also for --json. Over budget: the docs directly under the start dir stay as rows
+# and each subdirectory becomes one group row. `warn` says why a warning is due: "grouped" (does not fit even grouped) or "flat" (nothing to group).
+# shellcheck disable=SC2016 # $path and the like are jq variables
+CTX_JQ_GROUP='def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | map(utf8bytelength + 1) | add // 0 | (. + 3) / 4 | floor;
+  ($path | if . == "." then "" else . + "/" end) as $pre | ($budget | tonumber) as $b
+  | '"$CTX_JQ_DOCS"' as $d
+  | def sub: .path | ltrimstr($pre);
+  if $b == 0 or cost($d; []) <= $b then {grouped: false, docs: $d, groups: [], warn: ""}
+  else
+    [$d[] | select(sub | contains("/") | not)] as $direct
+    | [$d[] | select(sub | contains("/"))] | group_by(sub | split("/")[0])
+    | map({path: ($pre + (.[0] | sub | split("/")[0]) + "/"), docs: length, tokens: (map(.tokens) | add)}) | sort_by(.path) as $g
+    | if $g == [] then {grouped: false, docs: $d, groups: [], warn: "flat"}
+      else {grouped: true, docs: $direct, groups: $g, warn: (if cost($direct; $g) > $b then "grouped" else "" end)} end
+  end | {root: $root, path: $path, budget: $b} + .'
+
 # Name rules shared by every walk: pruned directories (fixed, plus the 'exclude' lines of ctx.conf: see ctx_set_prune), .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
 CTX_PRUNE=()
 CTX_FILES=( -type f \( -name '*.md' -o -name '*.mdx' \) ! -name '.env*' )
@@ -137,10 +157,14 @@ ctx_discover() {
 }
 
 ctx_index() {
-  local path="" json=0 start files=() f skipped=0
+  local path="" json=0 budget=4000 start files=() f skipped=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--path requires a non-empty value"; case "$2" in -*) bad_usage "--path requires a directory, got option: $2" ;; esac; path="$2"; shift 2 ;;
+      --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--path requires a non-empty value"; case "$2" in --*) bad_usage "--path requires a directory, got option: $2" ;; esac; path="$2"; shift 2 ;;
+      --budget)
+        [ $# -ge 2 ] || bad_usage "--budget requires a non-negative integer"
+        case "$2" in ""|*[!0-9]*) bad_usage "--budget requires a non-negative integer, got: $2" ;; esac
+        budget="$2"; shift 2 ;;
       --json) json=1; shift ;;
       *) bad_arg "$1" ;;
     esac
@@ -162,12 +186,19 @@ ctx_index() {
   [ "$skipped" = 0 ] || echo "th-ctx: warning: skipped $skipped file(s) with control characters in the name" >&2
 
   # shortcut: the file list goes through argv, so a repo with so many docs that it passes ARG_MAX fails; batch with xargs then.
-  {
-    if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" </dev/null; fi
-  } | if [ "$json" = 1 ]; then
-    jq -nR --arg root "$root" --arg path "$path" \
-      "$CTX_JQ_DEF {root: \$root, path: \$path, budget: 0, grouped: false, docs: $CTX_JQ_DOCS, groups: []}"
+  local res
+  res="$(
+    {
+      if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" </dev/null; fi
+    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" "$CTX_JQ_DEF $CTX_JQ_ROW $CTX_JQ_GROUP"
+  )"
+  case "$(printf '%s\n' "$res" | jq -r '.warn')" in
+    grouped) echo "th-ctx: warning: index exceeds the budget even grouped; narrow it with --path" >&2 ;;
+    flat) echo "th-ctx: warning: index exceeds the budget and has no subdirectories to group" >&2 ;;
+  esac
+  if [ "$json" = 1 ]; then
+    printf '%s\n' "$res" | jq 'del(.warn)'
   else
-    jq -nrR "$CTX_JQ_DEF $CTX_JQ_DOCS | .[] | \"\(.path | clean)  ~\(.tokens)  \(.title)\" + (if .summary == \"\" then \"\" else \" — \(.summary)\" end)"
+    printf '%s\n' "$res" | jq -r "$CTX_JQ_DEF $CTX_JQ_ROW (.docs[] | row), (.groups[] | grow)"
   fi
 }

@@ -79,7 +79,7 @@ done
 pass "$name"
 
 name="--path seguido de otro flag → exit 2 con el uso por stderr y stdout vacío"
-for args in "index --path --json" "index --path -x" "index --json --path --json"; do
+for args in "index --path --json" "index --path --x" "index --json --path --json"; do
   # shellcheck disable=SC2086
   run "$FIX" $args
   [ "$rc" = 2 ] || fail "$name: ($args) exit=$rc, esperado 2: [$err]"

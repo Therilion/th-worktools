@@ -94,7 +94,7 @@ field() { printf '%s' "$J" | jq -r --arg p "$1" --arg f "$2" '.docs[] | select(.
 
 name="index --json desde un subdirectorio da root, path, budget, grouped y groups"
 J="$(cd "$R/sub/dir" && "$CTX" index --json)" || fail "$name: th-ctx falló"
-[ "$(printf '%s' "$J" | jq -c '[.root, .path, .budget, .grouped, .groups]')" = "[\"$R\",\".\",0,false,[]]" ] \
+[ "$(printf '%s' "$J" | jq -c '[.root, .path, .budget, .grouped, .groups]')" = "[\"$R\",\".\",4000,false,[]]" ] \
   || fail "$name: cabecera inesperada: $(printf '%s' "$J" | jq -c 'del(.docs)')"
 pass "$name"
 

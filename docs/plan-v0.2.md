@@ -174,10 +174,11 @@ Tabuladores y saltos de línea en `title` y `summary` se reemplazan por espacios
 
 ## 6. Presupuesto y agrupación
 
-1. Se arma el índice completo y se estima su costo: bytes de la salida de texto / 4.
-2. Si cabe en `--budget` (o es `0`), se emite tal cual: `grouped: false`, `groups: []`.
-3. Si no cabe, se agrupa por el primer nivel de directorio bajo `--path` (o la raíz): los archivos directamente en ese nivel siguen como filas y cada subdirectorio se resume en una fila (`docs`, `tokens` = suma de los documentos). `grouped: true`.
+1. Se arma el índice completo y se estima su costo: bytes de la salida de texto / 4, redondeado hacia arriba, también con `--json` (así los dos formatos agrupan igual).
+2. Si cabe en `--budget` (costo ≤ presupuesto, o es `0`), se emite tal cual: `grouped: false`, `groups: []`.
+3. Si no cabe, se agrupa por el primer nivel de directorio bajo `--path` (o la raíz): los archivos directamente en ese nivel siguen como filas y cada subdirectorio se resume en una fila (`docs`, `tokens` = suma de los documentos). `grouped: true`. Sin `--json`, primero las filas de documentos y después las de grupos, cada bloque por ruta (`LC_ALL=C`); la fila de grupo es `<dir>/  <n> docs  ~<tokens>` (`1 doc` en singular).
 4. Si agrupado tampoco cabe, se emite agrupado igual y se avisa por stderr: `th-ctx: warning: index exceeds the budget even grouped; narrow it with --path`.
+5. Si no cabe y el directorio de partida no tiene subdirectorios con documentos, no hay nada que agrupar: se emite tal cual (`grouped: false`, `groups: []`) y se avisa por stderr: `th-ctx: warning: index exceeds the budget and has no subdirectories to group`. (Decidido en la historia 2: `grouped: true` con `groups: []` mandaba al agente a bajar con `--path` a grupos que no existen.)
 
 Con `--changed` no se agrupa: se recorta (§7).
 

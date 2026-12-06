@@ -2,7 +2,7 @@
 
 `th-ctx` (`skills/th-repo-context/scripts/th-ctx`) es el script del skill `th-repo-context`. Genera al vuelo un índice de la documentación Markdown del repositorio actual (incluida la `.wiki` enlazada por `th-worktree`), con título, resumen, líneas y tamaño aproximado en tokens, para leer solo lo relevante en cada tarea.
 
-> **Estado en v0.2:** está implementado `index` (`--path` y `--json`), sin presupuesto ni agrupación (`budget: 0`, `grouped: false`, `groups: []`); `--budget` y `--changed` llegan en las historias siguientes. Desde la terminal se puede invocar como `th-ctx <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-repo-context/scripts/th-ctx"`.
+> **Estado en v0.2:** está implementado `index` (`--path`, `--budget` y `--json`, con presupuesto y agrupación por directorio); `--changed` llega en la historia siguiente. Desde la terminal se puede invocar como `th-ctx <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-repo-context/scripts/th-ctx"`.
 
 ---
 
@@ -21,7 +21,7 @@
 Sintaxis exacta según `th-ctx --help`:
 
 ```text
-Usage: th-ctx index [--path <dir>] [--json]
+Usage: th-ctx index [--path <dir>] [--budget <tokens>] [--json]
        th-ctx [index] -h | --help
 ```
 
@@ -31,26 +31,30 @@ Usage: th-ctx index [--path <dir>] [--json]
 ### `index`
 
 ```text
-th-ctx index [--path <dir>] [--json]
+th-ctx index [--path <dir>] [--budget <tokens>] [--json]
 ```
 
-Recorre los documentos Markdown del repositorio (o de `--path`) ordenados por ruta (`LC_ALL=C`) y extrae su título, resumen, líneas y tokens estimados.
+Recorre los documentos Markdown del repositorio (o de `--path`) ordenados por ruta (`LC_ALL=C`) y extrae su título, resumen, líneas y tokens estimados. Si supera el presupuesto (`--budget`), agrupa los subdirectorios por su primer nivel bajo el directorio de partida.
 
 **Flags:**
 
 | Flag | Efecto |
 |---|---|
-| `--path <dir>` | Indexa solo ese directorio, relativo a la raíz del repo (p. ej. `.wiki` o `docs/guias`). Sin él, indexa toda la raíz (`"."` en el JSON). Se normaliza quitando una `/` final. Debe existir como directorio, no puede ser absoluta ni contener un segmento `..`. |
+| `--path <dir>` | Indexa solo ese directorio, relativo a la raíz del repo (p. ej. `.wiki` o `docs/guias`). Sin él, indexa toda la raíz (`"."` en el JSON). Se normaliza quitando una `/` final (así la ruta de un grupo, como `.wiki/`, se puede pasar tal cual). Debe existir como directorio, no puede ser absoluta ni contener un segmento `..`. |
+| `--budget <tokens>` | Presupuesto máximo del índice en tokens (por defecto `4000`; `0` = sin límite). El costo se mide siempre sobre la salida de texto (`bytes / 4`, redondeado hacia arriba), también con `--json`. Si se supera, los subdirectorios bajo el directorio de partida se agrupan por su primer nivel (`grouped: true`); si tampoco cabe agrupado, sale agrupado igual con código `0` y avisa por stderr. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Ejemplos:**
 
 ```bash
-# Listar toda la documentación del repo en formato texto
+# Listar toda la documentación del repo en formato texto (presupuesto por defecto: 4000)
 th-ctx index
 
-# Listar solo la .wiki enlazada en JSON
-th-ctx index --path .wiki --json
+# Listar solo la .wiki enlazada en JSON (p. ej. tras ver el grupo .wiki/ en un índice agrupado)
+th-ctx index --path .wiki/ --json
+
+# Listar todo sin agrupar (sin límite de presupuesto)
+th-ctx index --budget 0
 
 # Filtrar filas por ruta o título
 th-ctx index | grep auth
@@ -58,7 +62,7 @@ th-ctx index | grep auth
 
 **Errores relevantes:**
 
-- Sin subcomando, subcomando desconocido, opción desconocida, `--path` sin valor o argumento posicional inesperado → código `2` (uso a stderr).
+- Sin subcomando, subcomando desconocido, opción desconocida, `--path` sin valor, `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento posicional inesperado → código `2` (uso a stderr).
 - Falta `git` o `jq` en `PATH` → código `3`.
 - Fuera de un repositorio git, o `--path` inexistente, no es un directorio, es una ruta absoluta o contiene un segmento `..` → código `4`.
 - Una línea inválida en `ctx.conf`, o un `ctx.conf` que no es un archivo legible → código `4` (ver §3, «Exclusiones del usuario»).
@@ -124,30 +128,44 @@ Los tabuladores y saltos de línea en `title` y `summary` se sustituyen por espa
 
 ## 4. Formatos de salida
 
-### Salida sin `--json`
-
-Escribe una fila por documento en **stdout**, en el mismo orden (`LC_ALL=C`) que el JSON, para poder filtrarla con `grep`:
+El costo del índice se mide **siempre sobre la salida de texto** (`bytes / 4`, redondeado hacia arriba), también cuando se pasa `--json`: así ambos formatos agrupan exactamente en los mismos casos. Si el índice cabe en `--budget` (o si `--budget 0`), no se agrupa. Si supera el presupuesto, los documentos que están directamente en el directorio de partida siguen como filas de documento, y cada subdirectorio inmediato se resume en una sola fila de grupo con su número de documentos y la suma de sus tokens (`--path` a un grupo vuelve a aplicar la misma regla dentro de ese directorio). Si el índice agrupado tampoco cabe en el presupuesto, se emite agrupado igual con código `0` y sale por **stderr** el aviso:
 
 ```text
-README.md  ~1200  th-worktools — Kit personal de skills y scripts para agentes de código…
-.wiki/arquitectura.md  ~900  Arquitectura — Servicios, colas y cómo se comunican…
-docs/sin-resumen.md  ~120  Guía rápida
+th-ctx: warning: index exceeds the budget even grouped; narrow it with --path
 ```
 
-- Formato de cada fila: `<path>  ~<tokens>  <title> — <summary>` (si `summary` está vacío, `<path>  ~<tokens>  <title>`).
+Si el directorio de partida no tiene subdirectorios con documentos que agrupar y aun así no cabe, no se agrupa: sale con `grouped: false`, `groups: []` y todos los documentos como filas, con código `0` y otro aviso por stderr:
+
+```text
+th-ctx: warning: index exceeds the budget and has no subdirectories to group
+```
+
+### Salida sin `--json`
+
+Escribe las filas en **stdout**, en el mismo orden (`LC_ALL=C`) que el JSON, para poder filtrarlas con `grep`. Cuando se agrupa, salen primero las filas de documentos y después las filas de grupos, cada bloque ordenado por ruta (`LC_ALL=C`):
+
+```text
+CHANGELOG.md  ~120  Historial de cambios
+README.md  ~1200  th-worktools — Kit personal de skills y scripts para agentes de código…
+.wiki/  12 docs  ~14000
+guias/  1 doc  ~250
+```
+
+- Formato de cada fila de documento: `<path>  ~<tokens>  <title> — <summary>` (si `summary` está vacío, `<path>  ~<tokens>  <title>`).
+- Formato de cada fila de grupo: `<dir>/  <n> docs  ~<tokens>` (`1 doc` en singular). La ruta `<dir>/` (desde la raíz del repo) se puede pasar directamente a `--path`.
 - Si no hay documentos bajo la raíz o `--path`, stdout queda vacío y el comando sale con `0`.
 - Todos los errores y avisos van a **stderr** (los errores del script llevan el prefijo `th-ctx: `).
 
 ### Salida con `--json`
 
-Escribe un único objeto JSON en **stdout**:
+Escribe un único objeto JSON en **stdout** (ejemplo de un índice agrupado):
 
 ```json
 {
   "root": "/ruta/al/worktree",
   "path": ".",
-  "budget": 0,
-  "grouped": false,
+  "budget": 4000,
+  "grouped": true,
   "docs": [
     {
       "path": "README.md",
@@ -157,7 +175,18 @@ Escribe un único objeto JSON en **stdout**:
       "tokens": 1200
     }
   ],
-  "groups": []
+  "groups": [
+    {
+      "path": ".wiki/",
+      "docs": 12,
+      "tokens": 14000
+    },
+    {
+      "path": "guias/",
+      "docs": 1,
+      "tokens": 250
+    }
+  ]
 }
 ```
 
@@ -165,10 +194,10 @@ Escribe un único objeto JSON en **stdout**:
 |---|---|---|
 | `root` | `string` | Ruta canónica de la raíz del repo (`git rev-parse --show-toplevel`). |
 | `path` | `string` | `"."` si no se pasó `--path`, o la ruta relativa normalizada sin `/` final. |
-| `budget` | `number` | Siempre `0` en esta fase (sin límite). |
-| `grouped` | `boolean` | Siempre `false` en esta fase. |
-| `docs` | `object[]` | Documentos encontrados `{path, title, summary, lines, tokens}`, ordenados por `path` (`LC_ALL=C`); `[]` si no hay ninguno. |
-| `groups` | `array` | Siempre `[]` en esta fase. |
+| `budget` | `number` | Presupuesto máximo aplicado (por defecto `4000`; `0` si se pasó `--budget 0`). |
+| `grouped` | `boolean` | `true` si la salida de texto superó `budget` y se agrupó por el primer nivel de directorio; `false` si cupo o si `budget` es `0`. |
+| `docs` | `object[]` | Documentos incluidos `{path, title, summary, lines, tokens}`, ordenados por `path` (`LC_ALL=C`); `[]` si no hay ninguno. Cuando `grouped` es `true`, contiene solo los documentos que están directamente en el directorio de partida. |
+| `groups` | `object[]` | Grupos de subdirectorios `{path, docs, tokens}` ordenados por `path` (`LC_ALL=C`) cuando `grouped` es `true` (`path` con `/` final listo para pasar a `--path`, `docs` con el número de documentos y `tokens` con la suma de sus tokens); `[]` cuando `grouped` es `false`. |
 
 ---
 
@@ -178,7 +207,7 @@ Todos los errores se escriben en **stderr** con el prefijo `th-ctx: `.
 
 | Código | Significado | Causas típicas |
 |---|---|---|
-| `0` | OK | `-h` / `--help`, o `index` completado (también con `docs: []` o stdout vacío sin `--json`). |
-| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--path` sin valor o argumento inesperado. |
+| `0` | OK | `-h` / `--help`, o `index` completado (también con `docs: []`, stdout vacío sin `--json`, o índice que excede `--budget` incluso agrupado o sin subdirectorios que agrupar). |
+| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--path` sin valor, `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento inesperado. |
 | `3` | Dependencia faltante | Falta `git` o `jq` en `PATH`. |
 | `4` | Precondición no cumplida | Fuera de un repositorio git, o `--path` inexistente, no es un directorio, es absoluto o contiene `..`; o `ctx.conf` inválido o ilegible. |
