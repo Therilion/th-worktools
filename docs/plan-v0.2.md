@@ -283,14 +283,14 @@ Cada historia se integra con squash (Conventional Commits en el título del PR) 
 
 ## 11. Definition of Done — v0.2
 
-- [ ] `th-ctx index` lista los markdown del repo y de la `.wiki` enlazada, con título, primer párrafo, líneas y tokens aproximados.
-- [ ] Un índice que no cabe en el presupuesto se agrupa por directorio, y `--path` baja a un grupo.
-- [ ] `--changed` lista los documentos relacionados con los cambios de la rama frente a la base, sin red.
-- [ ] No escribe nada ni usa la red (comprobado por test).
-- [ ] El modelo usa el skill sin `/` al empezar una tarea en Claude Code, en macOS. En Antigravity se prueba igual; si no lo invoca solo, se documenta en `docs/th-repo-context.md` (allí se usa con `/th-repo-context`) y la solución va a [`ideas.md`](ideas.md), sin bloquear la v0.2.
-- [ ] Probado en el repo del trabajo: el índice agrupado es útil y el ruido de `--changed` es tolerable según el criterio de §12 (anotado allí).
-- [ ] CI en verde en macOS y Ubuntu.
-- [ ] `docs/th-repo-context.md` y el README al día.
+- [x] `th-ctx index` lista los markdown del repo y de la `.wiki` enlazada, con título, primer párrafo, líneas y tokens aproximados.
+- [x] Un índice que no cabe en el presupuesto se agrupa por directorio, y `--path` baja a un grupo.
+- [x] `--changed` lista los documentos relacionados con los cambios de la rama frente a la base, sin red.
+- [x] No escribe nada ni usa la red (comprobado por test).
+- [x] El modelo usa el skill sin `/` al empezar una tarea en Claude Code, en macOS. En Antigravity se prueba igual; si no lo invoca solo, se documenta en `docs/th-repo-context.md` (allí se usa con `/th-repo-context`) y la solución va a [`ideas.md`](ideas.md), sin bloquear la v0.2.
+- [x] Probado en el repo del trabajo: el índice agrupado es útil y el ruido de `--changed` es tolerable según el criterio de §12 (anotado allí).
+- [x] CI en verde en macOS y Ubuntu.
+- [x] `docs/th-repo-context.md` y el README al día.
 
 Cuando todo esté marcado: release `v0.2.0`, usarlo una semana y anotar lo que moleste en [`ideas.md`](ideas.md).
 
@@ -302,7 +302,7 @@ Cuando todo esté marcado: release `v0.2.0`, usarlo una semana y anotar lo que m
 
 - [x] `find -L` ante un bucle de symlinks en BSD y GNU: mensaje y código de salida. Con `set -euo pipefail` no debe abortar el índice. (Verificado: `find` de BSD es silencioso y sale con `0`; GNU `find` 4.9 imprime `File system loop detected` / `Too many levels of symbolic links` y sale con `1`, así que el script tolera el código de salida de `find` y el mensaje de `find` es el aviso. Es historia: el descubrimiento ya no usa `-L` (§5), y los bucles de symlinks dejan de ser un problema porque no se siguen.)
 - [x] El `awk` de §5 en el `awk` de macOS (one-true-awk) y en el de `ubuntu-latest` (mawk): sin `ENDFILE`, cerrar cada documento en `FNR == 1` y en `END`; longitud en bytes con `LC_ALL=C`. (Verificado: pasa en mawk 1.3.4 (ubuntu:24.04) y en el `awk` de macOS (one-true-awk 20200816).)
-- [ ] Prototipo de `--changed` (§7) en una wiki real del trabajo, antes de la historia 3: en 3 ramas reales recientes, cuántos documentos devuelve y cuántos son ruido. Tolerable: como mucho 1 de cada 3 documentos devueltos es ruido. Aquí se anotan solo cifras, sin nombres de repos, ramas ni documentos (el repo es público).
-- [ ] Que la `description` de §9 haga que el modelo invoque el skill solo en Claude Code y en agy 1.5.3, y que agy cargue un skill sin `disable-model-invocation`. Si agy no lo invoca solo, ver §11. Primera prueba (historia 1, `description` anterior): 0 de 3 sesiones nuevas de Claude Code lo usaron sin `/`, y en una el agente clonó la wiki aunque ya estaba enlazada. Con la `description` nueva (§9): 1 de 1 sesión nueva de Claude Code lo usó sin `/` ni mencionarlo, encontró la `.wiki` enlazada sin clonarla y leyó los `AGENTS.md` del área. Falta probar en agy. Si en Claude Code vuelve a no usarlo solo: sugerir en el README una línea opcional para el `~/.claude/CLAUDE.md` global («al empezar una tarea en un repo, usa `/th-repo-context`»), como los permisos sugeridos (`install.sh` no la escribe).
+- [x] Prototipo de `--changed` (§7) en una wiki real del trabajo, antes de la historia 3: en 3 ramas reales recientes, cuántos documentos devuelve y cuántos son ruido. Tolerable: como mucho 1 de cada 3 documentos devueltos es ruido. Aquí se anotan solo cifras, sin nombres de repos, ramas ni documentos (el repo es público). (Se saltó antes de la historia 3 y se midió con la implementación, en 2 ramas reales: 6 documentos con 1 de ruido y 5 con 0, en menos de 1 s cada una. Ruido = un documento que no se abriría ni habría que actualizar por el cambio; los marcados con `*` no cuentan. Los agentes echaron de menos los documentos de diseño de la wiki, que hablan en conceptos y no citan rutas: ideas en [`ideas.md`](ideas.md).)
+- [x] Que la `description` de §9 haga que el modelo invoque el skill solo en Claude Code y en agy 1.5.3, y que agy cargue un skill sin `disable-model-invocation`. Si agy no lo invoca solo, ver §11. Primera prueba (historia 1, `description` anterior): 0 de 3 sesiones nuevas de Claude Code lo usaron sin `/`, y en una el agente clonó la wiki aunque ya estaba enlazada. Con la `description` nueva (§9): 1 de 1 sesión nueva de Claude Code lo usó sin `/` ni mencionarlo, encontró la `.wiki` enlazada sin clonarla y leyó los `AGENTS.md` del área. En la historia 3, con el prompt «continúa con esta rama, ¿qué documentación debería revisar?»: 1 de 1 sesión nueva de Claude Code (Opus 5.5) y 1 de 1 de agy (Gemini 4 Hydrogen) lo usaron sin `/`. Si en Claude Code vuelve a no usarlo solo: sugerir en el README una línea opcional para el `~/.claude/CLAUDE.md` global («al empezar una tarea en un repo, usa `/th-repo-context`»), como los permisos sugeridos (`install.sh` no la escribe).
 - [x] Pruebas manuales de la historia 1 en un repo del trabajo: el índice tuvo 521 documentos (~1,6 M tokens estimados, 161 KB de salida); ~170 venían de una carpeta de análisis enlazada y ~60 eran skills repetidas en 4 carpetas de agentes. 1 resumen de 14 caracteres (solo una versión) no servía. Un agente no abrió un `AGENTS.md` de ~21k tokens del área que tocaba. Ajustes en la historia 1 (§10); la agrupación que haría caber el índice es la historia 2. Con `exclude` de la carpeta de análisis en `ctx.conf`, la salida `--json` bajó de 158.752 a 93.987 bytes (~23.500 tokens): sigue sin caber en el presupuesto por defecto.
 - [ ] Presupuesto por defecto (`4000`) y estimación bytes / 4 frente a los tokens reales en documentos en español.
