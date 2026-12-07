@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0](https://github.com/Therilion/th-worktools/compare/v0.1.3...v0.2.0) (2026-12-07)
+
+
+### Features
+
+* **th-repo-context:** add --budget and grouping to th-ctx index ([#40](https://github.com/Therilion/th-worktools/issues/40)) ([5cbad6f](https://github.com/Therilion/th-worktools/commit/5cbad6fda3fd8258989dd760a00bb8d3f6a5e9bd))
+* **th-repo-context:** add --changed to th-ctx index ([#41](https://github.com/Therilion/th-worktools/issues/41)) ([f55eea8](https://github.com/Therilion/th-worktools/commit/f55eea8f5f24323203a67c8e8ee572ce85fcbb97))
+* **th-repo-context:** add th-ctx index ([#38](https://github.com/Therilion/th-worktools/issues/38)) ([230b595](https://github.com/Therilion/th-worktools/commit/230b595bbfc267060856ee36fefa6bd8301110f3))
+
 ## [0.1.3](https://github.com/Therilion/th-worktools/compare/v0.1.2...v0.1.3) (2026-11-14)
 
 
