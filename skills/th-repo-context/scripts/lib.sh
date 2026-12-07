@@ -147,3 +147,59 @@ link_verdict() {
   if ! target_allowed "$t"; then link_why=target; return 1; fi
   return 0
 }
+
+# True when $1 is a ref under refs/remotes/origin/.
+is_origin_ref() {
+  case "$1" in refs/remotes/origin/*) return 0 ;; esac
+  return 1
+}
+
+# Sets $base (origin/<branch>) from branch $1, or from the local refs/remotes/origin/HEAD when empty. Offline: only local refs.
+resolve_base() {
+  local ref
+  if [ -n "$1" ]; then
+    ref="refs/remotes/origin/$1"
+    git show-ref --verify -q "$ref" || die 4 "no local ref for base: origin/$1"
+  else
+    ref="$(git symbolic-ref -q refs/remotes/origin/HEAD)" || die 4 "no default branch for origin; pass --base"
+    { is_origin_ref "$ref" && git show-ref --verify -q "$ref"; } || die 4 "no default branch for origin; pass --base"
+  fi
+  # shellcheck disable=SC2034 # read by ctx_index
+  base="${ref#refs/remotes/}"
+}
+
+# Uncommitted and untracked files. Not 'git diff': it rewrites the index even with --no-optional-locks.
+# Not changed files: untracked directories (a nested clone), untracked symlinks (a linked .wiki, even broken) and whatever is untracked under .codegraph/ (th-wt creates it).
+# Their names would match unrelated docs. Submodules are ignored too.
+uncommitted_files() {
+  git --no-optional-locks status --porcelain -z --no-renames --untracked-files=all --ignore-submodules=all | tr '\0' '\n' | while IFS= read -r e; do
+    case "$e" in "?? .codegraph/"*) continue ;; esac
+    if [ "${e:0:2}" != "??" ] || { [ ! -d "${e:3}" ] && [ ! -L "${e:3}" ]; }; then printf '%s\n' "${e:3}"; fi
+  done
+}
+
+# Prints "<file>\t<pattern>" for every file changed against $1 (plan §7.1, §7.2): its path, and its name when no other tracked or changed file has it.
+# Names with control characters are left out (they would break the rows). Run it from the repo root.
+# shortcut: a name with a newline is split in two; read -z output directly if one ever shows up.
+ctx_patterns() {
+  local mb committed uncommitted tracked
+  mb="$(git merge-base "refs/remotes/$1" HEAD 2>/dev/null)" || die 4 "no merge base between $1 and HEAD (unrelated histories or shallow clone?)"
+  # raw output alternates ":<old mode> <new mode> ..." and path lines; gitlinks (160000, a submodule bump) are not files
+  committed="$(git diff-tree -r --no-renames -z "$mb" HEAD | tr '\0' '\n' | awk 'NR % 2 { gitlink = ($1 == ":160000" || $2 == "160000"); next } !gitlink')" || die 1 "git diff-tree failed"
+  uncommitted="$(uncommitted_files)" || die 1 "git status failed"
+  tracked="$(git ls-files -z | tr '\0' '\n')" || die 1 "git ls-files failed"
+  # the empty line separates the tracked list from the changed one
+  printf '%s\n\n%s\n%s\n' "$tracked" "$committed" "$uncommitted" | LC_ALL=C awk '
+    $0 == "" { sep = 1; next } # a later empty line (an empty list) is harmless
+    /[[:cntrl:]]/ { next }
+    { name = $0; sub(/.*\//, "", name); if (!($0 in seen)) { seen[$0] = 1; count[name]++ } }
+    sep { changed[$0] = name }
+    END {
+      for (f in changed) {
+        name = changed[f]
+        # a root file is only its name; an empty pattern still marks the file as changed
+        print f "\t" (name != f || count[name] == 1 ? f : "")
+        if (name != f && count[name] == 1) print f "\t" name
+      }
+    }'
+}

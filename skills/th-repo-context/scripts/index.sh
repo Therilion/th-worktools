@@ -4,11 +4,16 @@
 # One awk pass over all the files (no ENDFILE or other gawk extensions: it must run on one-true-awk and mawk).
 # Runs with LC_ALL=C, so length() counts bytes. Prints one TSV row per file: path, lines, tokens, title, summary (up to 3 whole paragraphs separated by \037; jq joins and cuts them).
 # Entries are created in BEGIN from ARGV because awk never reads a line of an empty file.
+# stdin carries the --changed patterns, one "<changed file>\t<pattern>" per line (empty without --changed); the 6th column says whether the doc itself changed (1) and the 7th lists the changed files it mentions, \037-separated.
 # shortcut: tokens count 1 extra byte when the last line has no newline; a file name with a newline is split in two by the line-by-line read of find's output (names with other control characters are skipped, with a warning); a `---` on line 1 with no closing one swallows the whole file as front matter. Upgrade when one shows up in a real repo.
 # An unreadable .md is left out of the index (awk warns on stderr) instead of aborting it.
 CTX_AWK=""
 IFS= read -r -d '' CTX_AWK <<'AWK' || true
 BEGIN {
+  while ((getline l < "/dev/stdin") > 0) { if (split(l, a, "\t") == 2) { ischanged[a[1]] = 1; if (a[2] != "") { n++; file[n] = a[1]; pat[n] = a[2] } } }
+  # one alternation per block of 50 patterns, to skip whole blocks on the lines that mention none of them
+  for (j = 1; j <= n; j++) { b = int((j + 49) / 50); re[b] = (j % 50 == 1 ? "" : re[b] "|") esc(pat[j]) }
+  nre = int((n + 49) / 50)
   for (i = 1; i < ARGC; i++) {
     f = ARGV[i]
     if ((getline junk < f) < 0) {
@@ -19,6 +24,7 @@ BEGIN {
     close(f)
   }
 }
+function esc(s) { gsub(/[]\\^$.|?*+()[{}]/, "\\\\&", s); return s }
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function unquote(s,  n, a, b) {
   n = length(s)
@@ -28,11 +34,26 @@ function unquote(s,  n, a, b) {
   }
   return s
 }
-FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0 }
+# True when p occurs in s at the start or after a character that cannot be part of a path, optionally with a relative prefix in between (./, ../ or a leading /),
+# so package.json is not found inside packages/web/package.json but ](../package.json) counts.
+function cited(s, p,  at, i) {
+  while ((i = index(substr(s, at + 1), p)) > 0) {
+    at += i
+    if (substr(s, 1, at - 1) ~ /(^|[^A-Za-z0-9._\/-])(\/|(\.\.?\/)+)?$/) return 1
+  }
+  return 0
+}
+FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0; self = FILENAME; sub(/^\.\//, "", self) }
 {
   cur = idx[FILENAME]
   nlines[cur] = FNR
   bytes[cur] += length($0) + 1
+  # shortcut: a line that hits a block is still tried against its 50 patterns, and one-true-awk caches only a few compiled regexes, so thousands of changed files will be slow again; use a real multi-pattern search then.
+  for (b = 1; b <= nre; b++) {
+    if ($0 !~ re[b]) continue
+    for (j = (b - 1) * 50 + 1; j <= b * 50 && j <= n; j++)
+      if (file[j] != self && !((cur, file[j]) in seen) && cited($0, pat[j])) { seen[cur, file[j]] = 1; m[cur] = (m[cur] == "" ? "" : m[cur] "\037") file[j] }
+  }
   line = $0
   sub(/\r$/, "", line)
   if (FNR == 1 && line ~ /^---[ \t]*$/) { fm = 1; next }
@@ -77,7 +98,7 @@ END {
     s = summ[i]
     gsub(/[\t\r]/, " ", t); gsub(/[\t\r]/, " ", s)
     sub(/^\.\//, "", p)
-    printf "%s\t%d\t%d\t%s\t%s\n", p, nlines[i], int(bytes[i] / 4 + 0.5), t, s
+    printf "%s\t%d\t%d\t%s\t%s\t%d\t%s\n", p, nlines[i], int(bytes[i] / 4 + 0.5), t, s, (p in ischanged), m[i]
   }
 }
 AWK
@@ -88,20 +109,23 @@ AWK
 # shellcheck disable=SC2016 # $p is a jq variable
 CTX_JQ_DEF='def clean: gsub("[\\x00-\\x1f\\x7f\\x{80}-\\x{9f}]"; " ");
   def summary: split("\u001f") | reduce .[] as $p (""; if . == "" then $p elif length < 100 then . + " · " + $p else . end);'
-CTX_JQ_DOCS='[inputs | split("\t") | {path: .[0], title: (.[3] | clean),
+# shellcheck disable=SC2016 # no shell expansion inside the jq program
+CTX_JQ_DOC='def doc: {path: .[0], title: (.[3] | clean),
   summary: (.[4] | summary | clean | if length > 160 then .[0:160] + "…" else . end),
-  lines: (.[1] | tonumber), tokens: (.[2] | tonumber)}]'
+  lines: (.[1] | tonumber), tokens: (.[2] | tonumber)};'
 
 # The text rows, shared by the output and by the cost estimate so the two cannot drift apart.
 # shellcheck disable=SC2016 # no shell expansion inside the jq program
-CTX_JQ_ROW='def row: "\(.path | clean)  ~\(.tokens)  \(.title)" + (if .summary == "" then "" else " — \(.summary)" end);
+CTX_JQ_ROW='def refs: if has("matches") | not then "" else (.matches | length) as $n
+    | "\(if .changed then "*" else " " end) \($n) \(if $n == 1 then "ref " else "refs" end)  " end;
+  def row: "\(.path | clean)  ~\(.tokens)  \(refs)\(.title)" + (if .summary == "" then "" else " — \(.summary)" end);
   def grow: "\(.path | clean)  \(.docs) \(if .docs == 1 then "doc" else "docs" end)  ~\(.tokens)";'
 # Budget (plan §6): the cost is the bytes of the text output / 4, rounded up, also for --json. Over budget: the docs directly under the start dir stay as rows
 # and each subdirectory becomes one group row. `warn` says why a warning is due: "grouped" (does not fit even grouped) or "flat" (nothing to group).
 # shellcheck disable=SC2016 # $path and the like are jq variables
-CTX_JQ_GROUP='def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | map(utf8bytelength + 1) | add // 0 | (. + 3) / 4 | floor;
+CTX_JQ_GROUP="$CTX_JQ_DOC"'def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | map(utf8bytelength + 1) | add // 0 | (. + 3) / 4 | floor;
   ($path | if . == "." then "" else . + "/" end) as $pre | ($budget | tonumber) as $b
-  | '"$CTX_JQ_DOCS"' as $d
+  | [inputs | split("\t") | doc] as $d
   | def sub: .path | ltrimstr($pre);
   if $b == 0 or cost($d; []) <= $b then {grouped: false, docs: $d, groups: [], warn: ""}
   else
@@ -111,6 +135,17 @@ CTX_JQ_GROUP='def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | map(utf8bytelen
     | if $g == [] then {grouped: false, docs: $d, groups: [], warn: "flat"}
       else {grouped: true, docs: $direct, groups: $g, warn: (if cost($direct; $g) > $b then "grouped" else "" end)} end
   end | {root: $root, path: $path, budget: $b} + .'
+
+# --changed (plan §7): only the docs related to the changes, never grouped; over budget the end of the sorted list is cut ($n rows fit, same cost as above).
+# shellcheck disable=SC2016 # $path and the like are jq variables
+CTX_JQ_CHANGED="$CTX_JQ_DOC"'($budget | tonumber) as $b
+  | [inputs | split("\t") | doc + {changed: (.[5] == "1"), matches: (.[6] // "" | split("\u001f") | map(clean) | sort)} | select(.changed or .matches != [])]
+  | sort_by([(.changed | not), -(.matches | length), .path]) as $d
+  | (reduce ($d[] | row | utf8bytelength + 1) as $x ({bytes: 0, n: 0};
+      .bytes += $x | if $b == 0 or ((.bytes + 3) / 4 | floor) <= $b then .n += 1 else . end) | .n) as $n
+  | (($d | length) - $n) as $o
+  | {root: $root, path: $path, budget: $b, grouped: false, docs: $d[:$n], groups: [], base: $base, omitted: $o,
+     warn: (if $o > 0 then "omitted \($o)" elif $d == [] then "none" else "" end)}'
 
 # Name rules shared by every walk: pruned directories (fixed, plus the 'exclude' lines of ctx.conf: see ctx_set_prune), .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
 CTX_PRUNE=()
@@ -157,7 +192,7 @@ ctx_discover() {
 }
 
 ctx_index() {
-  local path="" json=0 budget=4000 start files=() f skipped=0
+  local path="" json=0 budget=4000 start files=() f skipped=0 changed=0 base="" base_arg="" patterns="" prog="$CTX_JQ_GROUP"
   while [ $# -gt 0 ]; do
     case "$1" in
       --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--path requires a non-empty value"; case "$2" in --*) bad_usage "--path requires a directory, got option: $2" ;; esac; path="$2"; shift 2 ;;
@@ -165,10 +200,14 @@ ctx_index() {
         [ $# -ge 2 ] || bad_usage "--budget requires a non-negative integer"
         case "$2" in ""|*[!0-9]*) bad_usage "--budget requires a non-negative integer, got: $2" ;; esac
         budget="$2"; shift 2 ;;
+      --changed) changed=1; shift ;;
+      --base) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--base requires a branch name"; case "$2" in -*) bad_usage "--base requires a branch name, got option: $2" ;; esac; base_arg="$2"; shift 2 ;;
       --json) json=1; shift ;;
       *) bad_arg "$1" ;;
     esac
   done
+
+  { [ -z "$base_arg" ] || [ "$changed" = 1 ]; } || bad_usage "--base requires --changed"
 
   read_ctx_conf
   ctx_set_prune
@@ -179,6 +218,11 @@ ctx_index() {
   [ "$start" = . ] || start="./$start"
 
   cd "$root" || die 4 "cannot enter the repo root: $root"
+  if [ "$changed" = 1 ]; then
+    prog="$CTX_JQ_CHANGED"
+    resolve_base "$base_arg"
+    patterns="$(ctx_patterns "$base")"
+  fi
   while IFS= read -r f; do
     # names with control characters (ESC, TAB, ...) never reach the output; only their count is reported
     case "$f" in *[[:cntrl:]]*) skipped=$((skipped + 1)) ;; *) files+=("$f") ;; esac
@@ -189,11 +233,15 @@ ctx_index() {
   local res
   res="$(
     {
-      if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" </dev/null; fi
-    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" "$CTX_JQ_DEF $CTX_JQ_ROW $CTX_JQ_GROUP"
+      if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" < <(printf '%s\n' "$patterns"); fi
+    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" --arg base "$base" "$CTX_JQ_DEF $CTX_JQ_ROW $prog"
   )"
-  case "$(printf '%s\n' "$res" | jq -r '.warn')" in
+  local warn
+  warn="$(printf '%s\n' "$res" | jq -r '.warn')"
+  case "$warn" in
+    "omitted "*) echo "th-ctx: warning: ${warn#omitted } more docs omitted; narrow it with --path" >&2 ;;
     grouped) echo "th-ctx: warning: index exceeds the budget even grouped; narrow it with --path" >&2 ;;
+    none) [ "$json" = 1 ] || echo "th-ctx: no docs related to the changes against $base" >&2 ;;
     flat) echo "th-ctx: warning: index exceeds the budget and has no subdirectories to group" >&2 ;;
   esac
   if [ "$json" = 1 ]; then
