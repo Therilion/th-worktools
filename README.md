@@ -134,7 +134,7 @@ Genera al vuelo un índice de la documentación Markdown del repo (`*.md` y `*.m
 
 | Subcomando | Qué hace | Estado |
 | --- | --- | --- |
-| `index [--path <dir>] [--json]` | Lista la documentación del repo o de un subdirectorio, ordenada por ruta | disponible |
+| `index [--path <dir>] [--budget <tokens>] [--json]` | Lista la documentación del repo o de un subdirectorio, ordenada por ruta; si supera el presupuesto, agrupa por directorio | disponible |
 
 Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, poda directorios como `.git`, `node_modules`, `dist` o `.cursor` y nunca indexa archivos `.env*`. Puedes excluir más carpetas en todos tus repos con líneas `exclude <dir>` en `~/.config/th-worktools/ctx.conf` (ejemplo en [`examples/config/ctx.conf`](examples/config/ctx.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-repo-context`, sin `disable-model-invocation` para que el modelo pueda invocarlo solo) o desde la terminal con `th-ctx index`.
 
