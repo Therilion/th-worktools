@@ -308,6 +308,45 @@ check_conf_worktree() {
   fi
 }
 
+# True if directory $1 is $2 or an ancestor of it; -ef compares device+inode (covers APFS case and Unicode normalization).
+is_same_or_ancestor() {
+  local a="$1" x="${2%/}"
+  if [ ! -d "$a" ] || [ -z "$2" ]; then return 1; fi
+  while [ -n "$x" ]; do
+    if [ "$a" -ef "$x" ]; then return 0; fi
+    x="${x%/*}"
+  done
+  [ "$a" -ef / ]
+}
+
+# Checks that link origin $conf_main/$1 resolves and, if a directory, stays inside $main_real or strictly inside $home_real without containing the repo or overlapping $wt_root; on failure sets $reason and returns 1.
+# Reads the caller's (read_repo_conf) $main_real and $home_real via dynamic scope.
+check_conf_origin() {
+  local p="$1" src="$conf_main/$1" t
+  if [ ! -e "$src" ]; then
+    reason="$p in the main checkout is a broken symlink or cannot be resolved"
+    return 1
+  fi
+  # only directories are judged; files (also through symlinks) are accepted
+  [ -d "$src" ] || return 0
+  t="$(CDPATH='' cd -P -- "$src" 2>/dev/null && pwd)" || {
+    reason="$p in the main checkout is a broken symlink or cannot be resolved"
+    return 1
+  }
+  if [ -n "$main_real" ]; then
+    if is_same_or_ancestor "$main_real" "$t" && ! [ "$t" -ef "$main_real" ]; then
+      return 0
+    fi
+    if [ -n "$home_real" ] && [ "$home_real" != / ] && is_same_or_ancestor "$home_real" "$t" && ! [ "$t" -ef "$home_real" ] && ! is_same_or_ancestor "$t" "$main_real"; then
+      if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root" && ! is_same_or_ancestor "$wt_root" "$t"; }; then
+        return 0
+      fi
+    fi
+  fi
+  reason="$p resolves to ${t//[[:cntrl:]]/ }: a linked directory must be inside the main checkout or strictly inside \$HOME, and must not contain the repo or overlap the worktrees root"
+  return 1
+}
+
 # Reads one .conf file $1 (a bad line exits 4), adding to $conf_paths/$conf_locs/$conf_keep, $conf_opt (1 for 'link?') and $deps_prefix. The caller sets nocasematch.
 read_conf_file() {
   local conf="$1" line action p extra reason opt i n=0 dp_line=""
@@ -348,7 +387,7 @@ read_conf_file() {
 # Reads and statically validates the org .conf (repos/<owner>.conf) and then this repo's; sets $conf_found (the files that exist, org first), $conf_paths, $conf_locs (file:line), $conf_keep, $conf_main and $deps_prefix.
 # A bad line exits 4. Needs $repo.
 read_repo_conf() {
-  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/repos" conf i j p q hit where
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/repos" conf i j p q hit where reason main_real home_real
   conf_found=()
   conf_paths=()
   conf_locs=()
@@ -382,11 +421,19 @@ read_repo_conf() {
   done
   shopt -u nocasematch
   # after the overlap check, so that an overlap is reported before a missing path
+  if [ ${#conf_paths[@]} -gt 0 ]; then
+    main_real="$(CDPATH='' cd -P -- "$conf_main" 2>/dev/null && pwd)" || main_real=""
+    home_real=""
+    if [ -n "${HOME:-}" ]; then
+      home_real="$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd)" || home_real=""
+    fi
+  fi
   for ((i = 0; i < ${#conf_paths[@]}; i++)); do
     p="${conf_paths[$i]}"
     if [ ! -e "$conf_main/$p" ] && [ ! -L "$conf_main/$p" ]; then
       die 4 "${conf_locs[$i]}: $p does not exist in the main checkout ($conf_main)"
     fi
+    check_conf_origin "$p" || die 4 "${conf_locs[$i]}: $reason"
   done
 }
 
