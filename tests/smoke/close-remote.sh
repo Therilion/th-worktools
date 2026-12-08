@@ -194,5 +194,92 @@ out="$(cd "$TMP/repo" && "$WT" close feature/unfetched --remote --yes 2>&1)" || 
 [ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$out]"
 still_there feature/unfetched || fail "$name: se borró algo"
 out="$(cd "$TMP/repo" && "$WT" close feature/unfetched --remote 2>&1)" || fail "$name: dry-run falló"
-printf '%s\n' "$out" | grep -qF "PR head not fetched" || fail "$name: el plan no lo dice: [$out]"
+grep -qF ", cannot compare with PR head" <<<"$out" || fail "$name: el plan no dice cannot compare with PR head: [$out]"
+! grep -qF "not fetched" <<<"$out" || fail "$name: el plan sugiere fetch: [$out]"
+pass "$name"
+
+name="close <rama> --remote de una rama existente sin worktree bajo la raíz → exit 4 sin usar la red ni gh"
+git -C "$TMP/repo" branch feature/no-wt main
+git -C "$TMP/repo" worktree add -q -b feature/outside "$TMP/outside-branch" main
+root_demo="$HOME/.worktrees/acme/demo/"
+# Caso 1: dry-run y --yes con gh disponible no deben llamar a gh.
+for extra in "" "--yes"; do
+  rm -f "$TMP/gh.calls"
+  rc=0
+  # shellcheck disable=SC2086 # $extra es vacío o --yes
+  out="$(cd "$TMP/repo" && "$WT" close feature/no-wt --remote $extra 2>&1)" || rc=$?
+  [ "$rc" = 4 ] || fail "$name: no-wt ($extra): exit=$rc, esperado 4: [$out]"
+  case "$out" in *"no worktree for branch feature/no-wt under $root_demo"*) ;; *) fail "$name: no-wt ($extra): mensaje inesperado: [$out]" ;; esac
+  [ ! -e "$TMP/gh.calls" ] || fail "$name: no-wt ($extra): llamó a gh: [$(cat "$TMP/gh.calls")]"
+done
+# Caso 2: sin gh y con gh fallando (con y sin --yes).
+rc=0
+out="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" close feature/no-wt --remote 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: sin gh: exit=$rc, esperado 4: [$out]"
+case "$out" in *"no worktree for branch feature/no-wt under $root_demo"*) ;; *) fail "$name: sin gh: mensaje inesperado: [$out]" ;; esac
+rc=0
+out="$(cd "$TMP/repo" && PATH="$TMP/badgh:$PATH" "$WT" close feature/no-wt --remote --yes 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: gh fallando: exit=$rc, esperado 4: [$out]"
+case "$out" in *"no worktree for branch feature/no-wt under $root_demo"*) ;; *) fail "$name: gh fallando: mensaje inesperado: [$out]" ;; esac
+# Caso 3: con origin inaccesible, rama sin worktree y rama con worktree fuera de la raíz; no borra nada.
+mv "$TMP/origin.git" "$TMP/origin.gone"
+rc1=0
+out1="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" close feature/no-wt --remote --yes 2>&1)" || rc1=$?
+rc2=0
+out2="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" close feature/outside --remote --yes 2>&1)" || rc2=$?
+mv "$TMP/origin.gone" "$TMP/origin.git"
+[ "$rc1" = 4 ] || fail "$name: origin inaccesible (no-wt): exit=$rc1, esperado 4: [$out1]"
+case "$out1" in *"no worktree for branch feature/no-wt under $root_demo"*) ;; *) fail "$name: origin inaccesible (no-wt): mensaje inesperado: [$out1]" ;; esac
+[ "$rc2" = 4 ] || fail "$name: origin inaccesible (outside): exit=$rc2, esperado 4: [$out2]"
+case "$out2" in *"no worktree for branch feature/outside under $root_demo"*) ;; *) fail "$name: origin inaccesible (outside): mensaje inesperado: [$out2]" ;; esac
+branch_exists feature/no-wt || fail "$name: se borró la rama feature/no-wt"
+{ [ -d "$TMP/outside-branch" ] && branch_exists feature/outside; } || fail "$name: se borró el worktree o la rama fuera de la raíz"
+git -C "$TMP/repo" worktree remove --force "$TMP/outside-branch"
+pass "$name"
+
+name="close <ruta> --remote de un worktree fuera de la raíz (con rama o desacoplado) → exit 4 sin usar la red ni gh"
+git -C "$TMP/repo" worktree add -q -b feature/outside-path "$TMP/outside-path-branch" main
+git -C "$TMP/repo" worktree add -q --detach "$TMP/outside-path-det" main
+for wt_out in "$TMP/outside-path-branch" "$TMP/outside-path-det"; do
+  for extra in "" "--yes"; do
+    rm -f "$TMP/gh.calls"
+    rc=0
+    # shellcheck disable=SC2086 # $extra es vacío o --yes
+    out="$(cd "$TMP/repo" && "$WT" close "$wt_out" --remote $extra 2>&1)" || rc=$?
+    [ "$rc" = 4 ] || fail "$name: $wt_out ($extra): exit=$rc, esperado 4: [$out]"
+    case "$out" in *"no worktree at $wt_out under $root_demo"*) ;; *) fail "$name: $wt_out ($extra): mensaje inesperado: [$out]" ;; esac
+    [ ! -e "$TMP/gh.calls" ] || fail "$name: $wt_out ($extra): llamó a gh: [$(cat "$TMP/gh.calls")]"
+  done
+done
+mv "$TMP/origin.git" "$TMP/origin.gone"
+rc1=0
+out1="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" close "$TMP/outside-path-branch" --remote --yes 2>&1)" || rc1=$?
+rc2=0
+out2="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" close "$TMP/outside-path-det" --remote --yes 2>&1)" || rc2=$?
+mv "$TMP/origin.gone" "$TMP/origin.git"
+[ "$rc1" = 4 ] || fail "$name: con rama sin gh/origin: exit=$rc1, esperado 4: [$out1]"
+case "$out1" in *"no worktree at $TMP/outside-path-branch under $root_demo"*) ;; *) fail "$name: con rama sin gh/origin: mensaje inesperado: [$out1]" ;; esac
+[ "$rc2" = 4 ] || fail "$name: desacoplado sin gh/origin: exit=$rc2, esperado 4: [$out2]"
+case "$out2" in *"no worktree at $TMP/outside-path-det under $root_demo"*) ;; *) fail "$name: desacoplado sin gh/origin: mensaje inesperado: [$out2]" ;; esac
+{ [ -d "$TMP/outside-path-branch" ] && branch_exists feature/outside-path; } || fail "$name: se borró el worktree o la rama fuera de la raíz"
+[ -d "$TMP/outside-path-det" ] || fail "$name: se borró el worktree desacoplado fuera de la raíz"
+git -C "$TMP/repo" worktree remove --force "$TMP/outside-path-branch"
+git -C "$TMP/repo" worktree remove --force "$TMP/outside-path-det"
+pass "$name"
+
+name="close --remote con PR mergeado sin headRefOid muestra cannot compare en pr: y en el motivo de rama conservada, sin cambiar --json"
+new_branch feature/no-oid
+git -C "$dest" push -q origin feature/no-oid
+jq -n '[{number: 74, state: "MERGED", baseRefName: "main", headRefName: "feature/no-oid", isCrossRepository: false}]' > "$TMP/gh.json"
+out="$(cd "$TMP/repo" && "$WT" close feature/no-oid --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
+grep -qE "pr: +#74 MERGED \(base main\), cannot compare with PR head" <<<"$out" || fail "$name: falta cannot compare en pr: [$out]"
+grep -qF "branch kept: not contained in origin/main and it cannot be compared with the head of its merged PR #74" <<<"$out" || fail "$name: falta motivo de rama conservada: [$out]"
+! grep -qF "not fetched" <<<"$out" || fail "$name: dry-run sugiere fetch: [$out]"
+plan="$(cd "$TMP/repo" && "$WT" close feature/no-oid --remote --json 2>/dev/null)" || fail "$name: --json falló"
+[ "$(printf '%s' "$plan" | jq -S -c '{pr, delete}')" = '{"delete":{"branch":false,"worktree":true},"pr":{"ahead":null,"base":"main","number":74,"state":"MERGED"}}' ] || fail "$name: plan=[$plan]"
+out="$(cd "$TMP/repo" && "$WT" close feature/no-oid --remote --yes 2>&1)" || fail "$name: --yes falló: [$out]"
+grep -qF "th-wt: branch feature/no-oid kept: not contained in origin/main and it cannot be compared with the head of its merged PR #74" <<<"$out" || fail "$name: --yes: falta motivo de rama conservada: [$out]"
+! grep -qF "not fetched" <<<"$out" || fail "$name: --yes sugiere fetch: [$out]"
+[ ! -e "$dest" ] || fail "$name: sigue el directorio"
+branch_exists feature/no-oid || fail "$name: se borró la rama"
 pass "$name"
