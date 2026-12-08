@@ -29,7 +29,7 @@ link_worktree() {
   case "$branch" in review/pr-*) die 4 "$branch is a PR copy (review/pr-*): the repo .conf is never applied to PR code" ;; esac
   root="$(worktrees_root)"
   # No exit inside awk: it reads all of git's output, so git never gets SIGPIPE.
-  path="$(git worktree list --porcelain | awk -v t="branch refs/heads/$branch" -v r="$root" '/^worktree /{p=substr($0,10)} $0==t && index(p, r) == 1 && !f{print p; f=1}')" || die 1 "git worktree list failed"
+  path="$(worktree_porcelain | awk -v t="branch refs/heads/$branch" -v r="$root" '/^worktree /{p=substr($0,10)} $0==t && index(p, r) == 1 && !f{print p; f=1}')" || exit 1
   [ -n "$path" ] || die 4 "no worktree for branch $branch under $root"
   case "$path" in "${root}pr-reviews/"*) die 4 "$path is a PR worktree (pr-reviews/): the repo .conf is never applied to PR code" ;; esac
   [ -d "$path" ] || die 4 "worktree directory of $branch no longer exists: $path"

@@ -35,7 +35,7 @@ only_links() {
 # Kept out of $(...): bash 3.2 mis-parses case inside command substitution.
 worktree_at_path() {
   local target="$1" wt_path="" head="" line
-  { git worktree list --porcelain || die 1 "git worktree list failed"; } | while IFS= read -r line; do
+  worktree_porcelain | while IFS= read -r line; do
     case "$line" in
       "worktree "*) wt_path="${line#worktree }"; head="" ;;
       "HEAD "*) head="${line#HEAD }" ;;
@@ -60,7 +60,7 @@ match_keep_branch() {
 }
 
 close_worktree() {
-  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing unpushed ignored=[] out shown ent unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n=""
+  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing unpushed ignored=[] out shown ent unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n="" porcelain in_use
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
@@ -137,16 +137,22 @@ close_worktree() {
     lost="$unpushed"
     [ "$covered" = false ] || lost=0
   fi
+  porcelain="" in_use=""
+  if [ "$detached" = false ]; then
+    porcelain="$(worktree_porcelain)" || exit 1
+    in_use="$(branch_in_use "$branch" "$porcelain" "$path")" || exit 1
+  fi
   if { [ "$dirty" = true ] || [ "$unreadable" = true ] || [ "$lost" != 0 ]; } && [ "$force" = 0 ]; then del_wt=false
   elif [ "$detached" = true ]; then :
+  # a branch checked out elsewhere must survive: update-ref would leave that worktree on a dangling branch
+  elif [ "$(grep -cxF "branch refs/heads/$branch" <<<"$porcelain" || true)" -gt 1 ]; then kept="still checked out in another worktree"
+  elif [ -n "$in_use" ]; then kept="it is being ${in_use%%$'\t'*} in ${in_use#*$'\t'}"
   elif [ "$is_pr" = true ] && [ "$lost" = 0 ]; then del_br=true
   # only reachable with --force: the branch may hold commits of mine that nothing else has
   elif [ "$is_pr" = true ]; then kept="it may have commits of yours after the PR"
   elif match_keep_branch "$branch"; then kept="it is a long-lived branch (keep $keep_match)"
   elif [ "$covered" = false ] && [ "$merged" = null ]; then kept="default branch unknown (try: git remote set-head origin -a)"
   elif [ "$covered" = false ] && [ "$merged" = false ]; then kept="not contained in $default$([ "$remote" = false ] || jq -r 'if . == null then " and it has no PR" elif .state == "MERGED" and .ahead == true then " and it has local commits after its merged PR #\(.number)" elif .state == "MERGED" then " and the head of its merged PR #\(.number) is not fetched locally" else " and its PR #\(.number) is \(.state)" end' <<<"$pr")"
-  # a branch checked out elsewhere must survive: update-ref would leave that worktree on a dangling branch
-  elif [ "$(git worktree list --porcelain | grep -cxF "branch refs/heads/$branch" || true)" -gt 1 ]; then kept="still checked out in another worktree"
   elif [ "$branch" = "${default#origin/}" ]; then kept="it is origin's default branch"
   else del_br=true; fi
   if [ "$del_wt" = false ]; then

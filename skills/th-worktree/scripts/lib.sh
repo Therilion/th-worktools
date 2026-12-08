@@ -135,10 +135,50 @@ resolve_repo() {
   check_root_overlap
 }
 
+# git's worktree porcelain; exits 1 if git fails. In $(...) that only leaves the subshell: capture with '|| exit 1', never inside a condition.
+worktree_porcelain() { git worktree list --porcelain || die 1 "git worktree list failed"; }
+
+# Prints "<rebased|bisected>\t<path>" for the first worktree, other than $3, in the middle of that on branch $1 (git lists it as detached); nothing if none. $2 is the worktree porcelain.
+branch_in_use() {
+  local common dir how head path base raw
+  common="$(git rev-parse --git-common-dir)" || die 1 "git rev-parse --git-common-dir failed"
+  for dir in "$common" "$common"/worktrees/*; do
+    how=""
+    for head in "$dir/rebase-merge/head-name" "$dir/rebase-apply/head-name"; do
+      if [ -f "$head" ] && [ "$(<"$head")" = "refs/heads/$1" ]; then how=rebased; fi
+    done
+    head="$dir/BISECT_START"
+    if [ -f "$head" ] && [ "$(<"$head")" = "$1" ]; then how=bisected; fi
+    [ -n "$how" ] || continue
+    if [ "$dir" = "$common" ]; then
+      path="${2%%$'\n'*}"
+      path="${path#worktree }"
+    else
+      # git does not list an entry without gitdir either
+      [ -f "$dir/gitdir" ] || continue
+      path="$(<"$dir/gitdir")"
+      # relative with worktree.useRelativePaths, and the worktree directory may be gone
+      case "$path" in
+        /*) ;;
+        *)
+          base="$(cd -P "$dir" && pwd)" || die 1 "cannot resolve $dir"
+          while [ "${path#../}" != "$path" ]; do path="${path#../}"; base="${base%/*}"; done
+          # a separate variable: a failing $(...) would already have emptied $path
+          raw="$base/$path"
+          path="$(canonical_dir "$raw")" || path="$raw" ;;
+      esac
+      path="${path%/.git}"
+    fi
+    [ "$path" != "$3" ] || continue
+    printf '%s\t%s\n' "$how" "$path"
+    return 0
+  done
+}
+
 # Exits 4 if the worktrees root of $repo and the main checkout contain one another; needs $repo and $wt_root.
 check_root_overlap() {
   local main root="$wt_root/$repo/"
-  main="$(git worktree list --porcelain | awk 'NR == 1 { print substr($0, 10) }')" || die 1 "git worktree list failed"
+  main="$(worktree_porcelain | awk 'NR == 1 { print substr($0, 10) }')" || exit 1
   # trailing slash on both sides so /a/b does not match /a/bc
   case "$root" in "$main/"*) die 4 "worktrees root $wt_root/$repo overlaps the main checkout $main" ;; esac
   case "$main/" in "$root"*) die 4 "worktrees root $wt_root/$repo overlaps the main checkout $main" ;; esac
@@ -319,7 +359,7 @@ read_repo_conf() {
     [ ! -f "$conf" ] || conf_found+=("$conf")
   done
   [ ${#conf_found[@]} -gt 0 ] || return 0
-  conf_main="$(git worktree list --porcelain | awk 'NR == 1 { print substr($0, 10) }')"
+  conf_main="$(worktree_porcelain | awk 'NR == 1 { print substr($0, 10) }')" || exit 1
   # case-insensitive matching: macOS filesystems are, so .wiki and .WIKI are the same path (on Linux docs/Docs are rejected as overlapping too, which is fail-safe)
   shopt -s nocasematch
   for conf in "${conf_found[@]}"; do read_conf_file "$conf"; done
@@ -525,7 +565,7 @@ wt_status() {
 # One JSON object per line for each worktree under $1, only the one matching branch or path $5 if given (kept out of $(...): bash 3.2 mis-parses case inside it).
 list_rows() {
   local root="$1" default="$2" prs="$3" remote="$4" only="${5:-}" path line head dirty missing ref name merged rc out pr oid ahead
-  { git worktree list --porcelain || die 1 "git worktree list failed"; } | while IFS= read -r line; do
+  worktree_porcelain | while IFS= read -r line; do
     case "$line" in
       "worktree "*) path="${line#worktree }" ;;
       "HEAD "*) head="${line#HEAD }" ;;
