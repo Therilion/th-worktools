@@ -30,13 +30,15 @@ done
 [ -z "$(git -C "$TMP/repo" branch -r --list origin/feature/remote-b)" ] || fail "$name: se hizo fetch antes de validar"
 pass "$name"
 
-name="ls-remote --heads falla tras el --symref → exit 4 \"cannot read origin\", sin crear nada"
-# git falso: solo la consulta de ramas de origin falla; todo lo demás va al git real.
+name="ls-remote de origin falla → exit 4 \"cannot read origin\", sin crear nada"
+# git falso: la consulta ls-remote de ramas de origin falla; todo lo demás va al git real.
 shim="$TMP/bin-lsremote-falla"
 mkdir -p "$shim"
 cat >"$shim/git" <<EOF
 #!/usr/bin/env bash
-if [ "\${1:-}" = ls-remote ] && [ "\${2:-}" = --heads ]; then echo "fatal: simulated failure" >&2; exit 128; fi
+if [ "\${1:-}" = ls-remote ]; then
+  case " \$* " in *" refs/heads/"*) echo "fatal: simulated failure" >&2; exit 128 ;; esac
+fi
 exec "$(command -v git)" "\$@"
 EOF
 chmod +x "$shim/git"

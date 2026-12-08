@@ -163,3 +163,44 @@ dest="$HOME/.worktrees/acme/demo/feature-amb"
 [ "$(git -C "$dest" branch --show-current)" = "feature/amb" ] || fail "$name: rama incorrecta"
 [ "$(git -C "$dest" rev-parse HEAD)" = "$origin_commit" ] || fail "$name: no parte del commit de origin"
 pass "$name"
+
+name="checkout --remote de una rama que solo está en origin hace una sola conexión a origin (sin ls-remote)"
+git -C "$TMP/other" checkout -q -b feature/single-conn
+git -C "$TMP/other" commit -q --allow-empty -m "single conn"
+git -C "$TMP/other" push -q origin feature/single-conn
+real_git="$(command -v git)"
+shim="$TMP/bin-co-calls"
+log="$TMP/co-calls.log"
+mkdir -p "$shim"
+cat >"$shim/git" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$log"
+exec "$real_git" "\$@"
+EOF
+chmod +x "$shim/git"
+: > "$log"
+(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" checkout feature/single-conn --remote) || fail "$name: th-wt checkout falló"
+ls_count="$(grep -c '^ls-remote ' "$log" || true)"
+fetch_count="$(grep -c '^fetch ' "$log" || true)"
+[ "$ls_count" = 0 ] || fail "$name: esperaba 0 ls-remote, hubo $ls_count: [$(cat "$log")]"
+[ "$fetch_count" = 1 ] || fail "$name: esperaba 1 fetch, hubo $fetch_count: [$(cat "$log")]"
+[ -d "$HOME/.worktrees/acme/demo/feature-single-conn" ] || fail "$name: no se creó el worktree"
+pass "$name"
+
+name="checkout --remote con un fetch que emite un aviso por stderr y sale con 0 → exit 0 e imprime el aviso"
+git -C "$TMP/other" checkout -q -b feature/fetch-warn
+git -C "$TMP/other" commit -q --allow-empty -m "fetch warn"
+git -C "$TMP/other" push -q origin feature/fetch-warn
+shim="$TMP/bin-co-warn"
+mkdir -p "$shim"
+cat >"$shim/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = fetch ]; then echo "warning: simulated fetch notice" >&2; fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$shim/git"
+rc=0
+err="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" checkout feature/fetch-warn --remote 2>&1)" || rc=$?
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+case "$err" in *"warning: simulated fetch notice"*) ;; *) fail "$name: faltó el aviso en stderr: [$err]" ;; esac
+pass "$name"
