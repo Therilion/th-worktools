@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/Therilion/th-worktools/compare/v0.2.0...v0.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **th-worktree:** keep in-use branches and fail on worktree list errors ([#43](https://github.com/Therilion/th-worktools/issues/43)) ([841a1fd](https://github.com/Therilion/th-worktools/commit/841a1fdf9e6d74a83c19e63e1b884b437c26c752))
+* **th-worktree:** reject .conf links whose origin escapes the repo ([#42](https://github.com/Therilion/th-worktools/issues/42)) ([16fa470](https://github.com/Therilion/th-worktools/commit/16fa470b45716c5bab98d8b7051c0a97e7ee855c))
+
 ## [0.2.0](https://github.com/Therilion/th-worktools/compare/v0.1.3...v0.2.0) (2026-12-07)
 
 
