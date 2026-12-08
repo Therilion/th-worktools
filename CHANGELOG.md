@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/Therilion/th-worktools/compare/v0.2.1...v0.2.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **th-worktree:** check local worktrees before --remote network access ([#45](https://github.com/Therilion/th-worktools/issues/45)) ([fef75e5](https://github.com/Therilion/th-worktools/commit/fef75e5fafcf427fa78836314ca2736a2d9e1f4a))
+
 ## [0.2.1](https://github.com/Therilion/th-worktools/compare/v0.2.0...v0.2.1) (2026-12-08)
 
 
