@@ -138,6 +138,24 @@ resolve_repo() {
 # git's worktree porcelain; exits 1 if git fails. In $(...) that only leaves the subshell: capture with '|| exit 1', never inside a condition.
 worktree_porcelain() { git worktree list --porcelain || die 1 "git worktree list failed"; }
 
+# True if worktree porcelain $1 has a worktree under root $2, on branch $3 if given.
+# Kept out of $(...): bash 3.2 mis-parses case inside command substitution.
+has_worktree_under() {
+  local porcelain="$1" root="$2" branch="${3:-}" path="" line
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) path="${line#worktree }" ;;
+      "branch "*)
+        case "$path" in "$root"*) ;; *) continue ;; esac
+        if [ -z "$branch" ] || [ "$line" = "branch refs/heads/$branch" ]; then return 0; fi ;;
+      detached)
+        case "$path" in "$root"*) ;; *) continue ;; esac
+        [ -n "$branch" ] || return 0 ;;
+    esac
+  done <<<"$porcelain"
+  return 1
+}
+
 # Prints "<rebased|bisected>\t<path>" for the first worktree, other than $3, in the middle of that on branch $1 (git lists it as detached); nothing if none. $2 is the worktree porcelain.
 branch_in_use() {
   local common dir how head path base raw

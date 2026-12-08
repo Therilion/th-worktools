@@ -16,6 +16,41 @@ export PATH="$TMP/bin:$PATH"
 echo '[]' > "$TMP/gh.json"
 git -C "$TMP/repo" remote set-head origin main >/dev/null
 
+name="list --remote sin worktrees bajo la raíz → exit 0 y misma salida que list sin usar la red ni gh"
+git -C "$TMP/repo" worktree add -q -b feature/outside-list "$TMP/outside-list" main
+mkdir -p "$TMP/nogh" "$TMP/badgh"
+for tool in env bash git jq sed awk cat; do ln -sf "$(command -v "$tool")" "$TMP/nogh/$tool"; done
+printf '#!/usr/bin/env bash\necho "gh: HTTP 401: Bad credentials" >&2\nexit 1\n' > "$TMP/badgh/gh"
+chmod +x "$TMP/badgh/gh"
+want_err="$(cd "$TMP/repo" && "$WT" list 2>&1 >/dev/null)" || fail "$name: list base falló"
+want_json="$(cd "$TMP/repo" && "$WT" list --json 2>/dev/null | jq -S -c .)" || fail "$name: list --json base falló"
+[ "$want_json" = '{"repo":"acme/demo","worktrees":[]}' ] || fail "$name: json base inesperado: [$want_json]"
+rm -f "$TMP/gh.calls"
+rc=0
+out="$(cd "$TMP/repo" && "$WT" list --remote 2>"$TMP/empty.err")" || rc=$?
+[ "$rc" = 0 ] || fail "$name: texto: exit=$rc, esperado 0: [$(cat "$TMP/empty.err")]"
+[ -z "$out" ] || fail "$name: texto: stdout no vacío: [$out]"
+[ "$(cat "$TMP/empty.err")" = "$want_err" ] || fail "$name: texto: stderr=[$(cat "$TMP/empty.err")], esperado [$want_err]"
+[ ! -e "$TMP/gh.calls" ] || fail "$name: texto: llamó a gh: [$(cat "$TMP/gh.calls")]"
+out="$(cd "$TMP/repo" && "$WT" list --remote --json 2>"$TMP/empty-json.err")" || fail "$name: --json falló: [$(cat "$TMP/empty-json.err")]"
+[ ! -s "$TMP/empty-json.err" ] || fail "$name: --json: escribió a stderr: [$(cat "$TMP/empty-json.err")]"
+[ "$(printf '%s' "$out" | jq -S -c .)" = "$want_json" ] || fail "$name: --json: salida=[$out], esperado [$want_json]"
+[ ! -e "$TMP/gh.calls" ] || fail "$name: --json: llamó a gh: [$(cat "$TMP/gh.calls")]"
+mv "$TMP/origin.git" "$TMP/origin.gone"
+rc1=0
+err1="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" list --remote 2>&1)" || rc1=$?
+rc2=0
+out2="$(cd "$TMP/repo" && PATH="$TMP/nogh" "$WT" list --remote --json 2>"$TMP/empty-nogh.err")" || rc2=$?
+rc3=0
+out3="$(cd "$TMP/repo" && PATH="$TMP/badgh:$PATH" "$WT" list --remote --json 2>"$TMP/empty-badgh.err")" || rc3=$?
+mv "$TMP/origin.gone" "$TMP/origin.git"
+{ [ "$rc1" = 0 ] && [ "$err1" = "$want_err" ]; } || fail "$name: sin gh/origin (texto): exit=$rc1 err=[$err1]"
+{ [ "$rc2" = 0 ] && [ "$(printf '%s' "$out2" | jq -S -c .)" = "$want_json" ] && [ ! -s "$TMP/empty-nogh.err" ]; } || fail "$name: sin gh/origin (--json): exit=$rc2 out=[$out2] err=[$(cat "$TMP/empty-nogh.err")]"
+{ [ "$rc3" = 0 ] && [ "$(printf '%s' "$out3" | jq -S -c .)" = "$want_json" ] && [ ! -s "$TMP/empty-badgh.err" ]; } || fail "$name: gh fallando/origin (--json): exit=$rc3 out=[$out3] err=[$(cat "$TMP/empty-badgh.err")]"
+git -C "$TMP/repo" worktree remove --force "$TMP/outside-list"
+git -C "$TMP/repo" branch -D feature/outside-list >/dev/null
+pass "$name"
+
 name="list --remote muestra número y estado de un PR mergeado con squash"
 (cd "$TMP/repo" && "$WT" new feature/squash) || fail "$name: th-wt new falló"
 dest="$HOME/.worktrees/acme/demo/feature-squash"
@@ -62,7 +97,8 @@ entry="$(printf '%s' "$out" | jq -S -c '.worktrees[] | select(.branch == "featur
 [ ! -s "$TMP/unfetched.err" ] || fail "$name: escribió a stderr: [$(cat "$TMP/unfetched.err")]"
 out="$(cd "$TMP/repo" && "$WT" list --remote 2>&1)" || fail "$name: th-wt list --remote falló: [$out]"
 line="$(printf '%s\n' "$out" | grep -F "feature/unfetched-pr")" || fail "$name: no aparece la rama: [$out]"
-case "$line" in *"PR #16 MERGED (base main), PR head not fetched"*) ;; *) fail "$name: la línea no dice PR head not fetched: [$line]" ;; esac
+case "$line" in *"PR #16 MERGED (base main), cannot compare with PR head"*) ;; *) fail "$name: la línea no dice cannot compare with PR head: [$line]" ;; esac
+case "$line" in *"not fetched"*) fail "$name: la línea sugiere fetch: [$line]" ;; esac
 pass "$name"
 
 name="list --remote usa el PR más reciente cuando la rama tiene varios, sin importar el orden de gh"
@@ -293,11 +329,14 @@ i=0
 for url in "git@github-work:acme/aliased.git" "https://user:secrettoken@github.com/acme/creds.git"; do
   i=$((i + 1))
   git init -q -b main "$TMP/remote-url-$i"
+  git -C "$TMP/remote-url-$i" commit -q --allow-empty -m init
   git -C "$TMP/remote-url-$i" remote add origin "$url"
   git config --global --add "url.$TMP/origin.git.insteadOf" "$url"
+  repo_name="$(basename "${url##*/}" .git)"
+  git -C "$TMP/remote-url-$i" worktree add -q -b wt "$HOME/.worktrees/acme/$repo_name/wt"
   rm -f "$TMP/gh.calls"
   (cd "$TMP/remote-url-$i" && "$WT" list --remote >"$TMP/url.out" 2>&1) || fail "$name: $url: list --remote falló: [$(cat "$TMP/url.out")]"
-  expected="-R acme/$(basename "${url##*/}" .git) "
+  expected="-R acme/$repo_name "
   grep -qF -- "$expected" "$TMP/gh.calls" || fail "$name: $url: gh no recibió [$expected]: [$(cat "$TMP/gh.calls")]"
   ! grep -qF "secrettoken" "$TMP/gh.calls" "$TMP/url.out" || fail "$name: $url: la credencial aparece en la salida o en la llamada a gh"
 done
@@ -319,7 +358,8 @@ for b in no-oid-missing no-oid-null; do
 done
 out="$(cd "$TMP/repo" && "$WT" list --remote 2>&1)" || fail "$name: th-wt list --remote falló"
 line="$(printf '%s\n' "$out" | grep -F "feature/no-oid-null")" || fail "$name: no aparece la rama: [$out]"
-case "$line" in *"PR #51 MERGED (base main), PR head not fetched"*) ;; *) fail "$name: la línea no dice PR head not fetched: [$line]" ;; esac
+case "$line" in *"PR #51 MERGED (base main), cannot compare with PR head"*) ;; *) fail "$name: la línea no dice cannot compare with PR head: [$line]" ;; esac
+case "$line" in *"not fetched"*) fail "$name: la línea sugiere fetch: [$line]" ;; esac
 pass "$name"
 
 name="list --remote con gh devolviendo algo que no es una lista de PRs → exit 4 con mensaje"

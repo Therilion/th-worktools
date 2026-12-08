@@ -86,6 +86,7 @@ close_worktree() {
     case "$path_arg" in /*) ;; *) path_arg="${PWD%/}/$path_arg" ;; esac
     [ "$path_arg" = / ] || path_arg="${path_arg%/}"
     path_arg="$(canonical_dir "$path_arg")" || die 4 "cannot resolve path: $arg"
+    case "$path_arg" in "$root"*) ;; *) die 4 "no worktree at $path_arg under $root" ;; esac
     wt_info="$(worktree_at_path "$path_arg")"
     [ -n "$wt_info" ] || die 4 "no worktree at $path_arg under $root"
     IFS=$'\t' read -r oid branch <<<"$wt_info"
@@ -98,6 +99,10 @@ close_worktree() {
   else
     # read before anything else: a commit that lands later must not be deleted with the branch
     oid="$(git rev-parse --verify -q "refs/heads/$branch")" || die 4 "no worktree for branch $branch under $root"
+    if [ -z "$path_arg" ]; then
+      porcelain="$(worktree_porcelain)" || exit 1
+      has_worktree_under "$porcelain" "$root" "$branch" || die 4 "no worktree for branch $branch under $root"
+    fi
     if [ "$remote" = true ]; then load_remote 1000 "$branch"; else default="$(local_default_branch)"; fi
     row="$(list_rows "$root" "$default" "$prs" "$remote" "${path_arg:-$branch}")"
   fi
@@ -152,7 +157,7 @@ close_worktree() {
   elif [ "$is_pr" = true ]; then kept="it may have commits of yours after the PR"
   elif match_keep_branch "$branch"; then kept="it is a long-lived branch (keep $keep_match)"
   elif [ "$covered" = false ] && [ "$merged" = null ]; then kept="default branch unknown (try: git remote set-head origin -a)"
-  elif [ "$covered" = false ] && [ "$merged" = false ]; then kept="not contained in $default$([ "$remote" = false ] || jq -r 'if . == null then " and it has no PR" elif .state == "MERGED" and .ahead == true then " and it has local commits after its merged PR #\(.number)" elif .state == "MERGED" then " and the head of its merged PR #\(.number) is not fetched locally" else " and its PR #\(.number) is \(.state)" end' <<<"$pr")"
+  elif [ "$covered" = false ] && [ "$merged" = false ]; then kept="not contained in $default$([ "$remote" = false ] || jq -r 'if . == null then " and it has no PR" elif .state == "MERGED" and .ahead == true then " and it has local commits after its merged PR #\(.number)" elif .state == "MERGED" then " and it cannot be compared with the head of its merged PR #\(.number)" else " and its PR #\(.number) is \(.state)" end' <<<"$pr")"
   elif [ "$branch" = "${default#origin/}" ]; then kept="it is origin's default branch"
   else del_br=true; fi
   if [ "$del_wt" = false ]; then
@@ -233,7 +238,7 @@ close_worktree() {
     fi
     if [ "$remote" = true ]; then
       # a branch already contained in the default one is not looked up (same as list --remote)
-      echo "  pr:        $(jq -r --arg d "${default#origin/}" --arg m "$merged" 'if . == null then (if $m == "true" then "not checked (already contained in \($d))" else "none" end) else "#\(.number) \(.state) (base \(.base)\(if .base != $d then ", not the default branch" else "" end))\(if .ahead == null then ", PR head not fetched" elif .ahead then ", local commits after it" else "" end)" end' <<<"$pr")"
+      echo "  pr:        $(jq -r --arg d "${default#origin/}" --arg m "$merged" 'if . == null then (if $m == "true" then "not checked (already contained in \($d))" else "none" end) else "#\(.number) \(.state) (base \(.base)\(if .base != $d then ", not the default branch" else "" end))\(if .ahead == null then ", cannot compare with PR head" elif .ahead then ", local commits after it" else "" end)" end' <<<"$pr")"
     fi
     echo "  ignored:   $(jq -r 'if . == null then "unknown" elif length == 0 then "none" else join(", ") end' <<<"$ignored")"
     [ "$is_pr" = false ] || echo "  kept:      $(jq -r 'if length == 0 then "none" else join(", ") end' <<<"${left:-[]}") (in ${path%/code})"
