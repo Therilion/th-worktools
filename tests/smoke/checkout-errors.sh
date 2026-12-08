@@ -185,3 +185,48 @@ done
 mv "$TMP/origin.git.bak" "$TMP/origin.git"
 [ ! -e "$HOME/.worktrees/acme/demo/pr-reviews" ] || fail "$name: se creó el destino"
 pass "$name"
+
+name="checkout --remote con rama inexistente en origin → exit 4 \"branch not found on origin\" sin imprimir el stderr de git fetch"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/no-such-remote --remote 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"th-wt: branch not found on origin: feature/no-such-remote"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+case "$err" in *"fatal:"*) fail "$name: filtró stderr de git fetch: [$err]" ;; esac
+pass "$name"
+
+name="checkout --remote con origin inaccesible → exit 4 \"cannot read origin\" sin imprimir el stderr de git fetch"
+shim="$TMP/bin-fetch-lsfail"
+mkdir -p "$shim"
+cat >"$shim/git" <<EOF2
+#!/usr/bin/env bash
+if [ "\${1:-}" = fetch ]; then echo "FETCH_STDERR_MARKER" >&2; exit 128; fi
+if [ "\${1:-}" = ls-remote ]; then echo "fatal: simulated ls-remote failure" >&2; exit 128; fi
+exec "$(command -v git)" "\$@"
+EOF2
+chmod +x "$shim/git"
+rc=0
+err="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" checkout feature/offline-quiet --remote 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"th-wt: cannot read origin"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+case "$err" in *"FETCH_STDERR_MARKER"*) fail "$name: imprimió el stderr de git fetch: [$err]" ;; esac
+pass "$name"
+
+name="checkout --remote cuando la rama existe en origin pero falla el fetch → exit 4 \"fetch of origin/<branch> failed\" e imprime el stderr de git fetch"
+git clone -q "$REMOTE_URL" "$TMP/other-fetch-fail"
+git -C "$TMP/other-fetch-fail" checkout -q -b feature/fetch-fail
+git -C "$TMP/other-fetch-fail" commit -q --allow-empty -m "fetch fail commit"
+git -C "$TMP/other-fetch-fail" push -q origin feature/fetch-fail
+shim="$TMP/bin-fetch-fail"
+mkdir -p "$shim"
+cat >"$shim/git" <<EOF2
+#!/usr/bin/env bash
+if [ "\${1:-}" = fetch ]; then echo "fatal: simulated fetch failure" >&2; exit 128; fi
+exec "$(command -v git)" "\$@"
+EOF2
+chmod +x "$shim/git"
+rc=0
+err="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" checkout feature/fetch-fail --remote 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"th-wt: fetch of origin/feature/fetch-fail failed"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+case "$err" in *"fatal: simulated fetch failure"*) ;; *) fail "$name: no imprimió el stderr de git fetch: [$err]" ;; esac
+pass "$name"

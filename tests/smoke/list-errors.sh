@@ -31,30 +31,3 @@ for args in "" "--json"; do
   [ -z "$out" ] || fail "$name: (list $args) stdout no está vacío: [$out]"
 done
 pass "$name"
-
-name="list con git worktree list fallando al leer las filas → exit 1 con mensaje th-wt:"
-# git falso: la primera llamada a `worktree list` (check_root_overlap) va al git real; las siguientes fallan.
-shim="$TMP/bin-list-filas"
-mkdir -p "$shim"
-cat >"$shim/git" <<EOF2
-#!/usr/bin/env bash
-if [ "\${1:-}" = worktree ] && [ "\${2:-}" = list ]; then
-  if [ ! -e "$TMP/list-marca" ]; then
-    : >"$TMP/list-marca"
-  else
-    echo "fatal: worktree list roto" >&2
-    exit 128
-  fi
-fi
-exec "$(command -v git)" "\$@"
-EOF2
-chmod +x "$shim/git"
-rm -f "$TMP/list-marca"
-rc=0
-out="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" list 2>"$TMP/list-err")" || rc=$?
-err="$(cat "$TMP/list-err")"
-[ "$rc" = 1 ] || fail "$name: exit=$rc, esperado 1: [$err]"
-case "$err" in *"th-wt: git worktree list failed"*) ;; *) fail "$name: falta el mensaje th-wt: [$err]" ;; esac
-case "$err" in *"fatal: worktree list roto"*) ;; *) fail "$name: falta el error de git: [$err]" ;; esac
-[ -z "$out" ] || fail "$name: stdout no está vacío: [$out]"
-pass "$name"

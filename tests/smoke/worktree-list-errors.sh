@@ -47,14 +47,14 @@ wt_con_list_roto 1 close feature/x --yes
 sigue_feature_x
 pass "$name"
 
-name="close --yes con git worktree list fallando solo al contar la rama en otros worktrees → exit 1, sin borrar worktree ni rama"
-# llamadas: 1 check_root_overlap, 2 list_rows, 3 conteo
-wt_con_list_roto 3 close feature/x --yes
+name="close --yes con git worktree list fallando solo al releer antes de borrar → exit 1, sin borrar worktree ni rama"
+# llamadas: 1 resolve_repo, 2 relectura en --yes antes de borrar
+wt_con_list_roto 2 close feature/x --yes
 sigue_feature_x
 pass "$name"
 
 name="close <ruta> --yes con git worktree list fallando → exit 1 con mensaje, sin borrar worktree ni rama"
-# llamadas: 1 check_root_overlap, 2 worktree_at_path
+# llamadas: 1 resolve_repo, 2 relectura en --yes antes de borrar
 wt_con_list_roto 2 close "$dest" --yes
 sigue_feature_x
 pass "$name"
@@ -71,12 +71,6 @@ wt_con_list_roto 1 checkout feature/local
 sin_worktree_local
 pass "$name"
 
-name="checkout con git worktree list fallando solo al buscar la rama en otro worktree → exit 1 con mensaje, sin crear nada"
-# llamadas: 1 check_root_overlap, 2 porcelain de checkout_worktree
-wt_con_list_roto 2 checkout feature/local
-sin_worktree_local
-pass "$name"
-
 # Comprueba que new no creó ni la rama ni el worktree de feature/nueva.
 sin_feature_nueva() {
   [ ! -e "$HOME/.worktrees/acme/demo/feature-nueva" ] || fail "$name: se creó el worktree"
@@ -85,13 +79,5 @@ sin_feature_nueva() {
 
 name="new con git worktree list fallando → exit 1 con mensaje, sin crear nada"
 wt_con_list_roto 1 new feature/nueva
-sin_feature_nueva
-pass "$name"
-
-name="new con .conf de repo y git worktree list fallando solo al buscar el checkout principal → exit 1 con mensaje, sin crear nada"
-mkdir -p "$HOME/.config/th-worktools/repos/acme"
-echo "keep release" >"$HOME/.config/th-worktools/repos/acme/demo.conf"
-# llamadas: 1 check_root_overlap, 2 read_repo_conf
-wt_con_list_roto 2 new feature/nueva
 sin_feature_nueva
 pass "$name"

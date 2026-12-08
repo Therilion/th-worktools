@@ -423,3 +423,25 @@ out="$(cd "$TMP/repo" && "$WT" close main --yes --json 2>"$TMP/err-main")" || rc
 grep -q 'kept' "$TMP/err-main" || fail "$name: falta el aviso de rama conservada: [$(cat "$TMP/err-main")]"
 git -C "$TMP/repo" checkout -q main
 pass "$name"
+
+name="close con un directorio sin seguimiento que solo contiene archivos ignorados marca dirty false e ignored con el directorio"
+common="$(git -C "$TMP/repo" rev-parse --git-common-dir)"
+case "$common" in /*) ;; *) common="$TMP/repo/$common" ;; esac
+printf '%s\n' '*.ign' >> "$common/info/exclude"
+(cd "$TMP/repo" && "$WT" new feature/ign-dir) || fail "$name: th-wt new falló"
+dest="$HOME/.worktrees/acme/demo/feature-ign-dir"
+mkdir -p "$dest/only_ign_dir"
+echo x > "$dest/only_ign_dir/a.ign"
+out="$(cd "$TMP/repo" && "$WT" close feature/ign-dir --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
+[ "$(printf '%s' "$out" | jq -c '[.dirty, .ignored]')" = '[false,["only_ign_dir/"]]' ] || fail "$name: json=[$out]"
+pass "$name"
+
+name="close con un directorio sin seguimiento que mezcla archivos ignorados y sin ignorar marca dirty true e ignored con el archivo"
+(cd "$TMP/repo" && "$WT" new feature/mixed-dir) || fail "$name: th-wt new falló"
+dest="$HOME/.worktrees/acme/demo/feature-mixed-dir"
+mkdir -p "$dest/mixed_dir"
+echo x > "$dest/mixed_dir/a.ign"
+echo y > "$dest/mixed_dir/b.txt"
+out="$(cd "$TMP/repo" && "$WT" close feature/mixed-dir --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
+[ "$(printf '%s' "$out" | jq -c '[.dirty, .ignored]')" = '[true,["mixed_dir/a.ign"]]' ] || fail "$name: json=[$out]"
+pass "$name"

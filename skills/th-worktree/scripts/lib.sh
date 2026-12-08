@@ -12,6 +12,7 @@ conf_keep=()
 conf_main=""
 # Same for the settings load_config sets (a wt_root, install_deps_on or codegraph_mode or pr_limit in the environment is ignored).
 wt_root=""
+wt_porcelain=""
 install_deps_on=1
 codegraph_mode=auto
 pr_limit=500
@@ -132,6 +133,7 @@ resolve_repo() {
     /*/*/) ;;
     *) die 4 "unsupported origin URL: $url" ;;
   esac
+  wt_porcelain="$(worktree_porcelain)" || exit 1
   check_root_overlap
 }
 
@@ -193,10 +195,11 @@ branch_in_use() {
   done
 }
 
-# Exits 4 if the worktrees root of $repo and the main checkout contain one another; needs $repo and $wt_root.
+# Exits 4 if the worktrees root of $repo and the main checkout contain one another; needs $repo, $wt_root and $wt_porcelain.
 check_root_overlap() {
   local main root="$wt_root/$repo/"
-  main="$(worktree_porcelain | awk 'NR == 1 { print substr($0, 10) }')" || exit 1
+  main="${wt_porcelain%%$'\n'*}"
+  main="${main#worktree }"
   # trailing slash on both sides so /a/b does not match /a/bc
   case "$root" in "$main/"*) die 4 "worktrees root $wt_root/$repo overlaps the main checkout $main" ;; esac
   case "$main/" in "$root"*) die 4 "worktrees root $wt_root/$repo overlaps the main checkout $main" ;; esac
@@ -416,7 +419,8 @@ read_repo_conf() {
     [ ! -f "$conf" ] || conf_found+=("$conf")
   done
   [ ${#conf_found[@]} -gt 0 ] || return 0
-  conf_main="$(worktree_porcelain | awk 'NR == 1 { print substr($0, 10) }')" || exit 1
+  conf_main="${wt_porcelain%%$'\n'*}"
+  conf_main="${conf_main#worktree }"
   # case-insensitive matching: macOS filesystems are, so .wiki and .WIKI are the same path (on Linux docs/Docs are rejected as overlapping too, which is fail-safe)
   shopt -s nocasematch
   for conf in "${conf_found[@]}"; do read_conf_file "$conf"; done
@@ -620,6 +624,15 @@ load_remote() {
   jq -e 'type == "array" and all(.[]; type == "object")' <<<"$prs" >/dev/null 2>&1 || die 4 "unexpected output from gh pr list"
 }
 
+# True if $1 (a trailing / is dropped) is a symlink, or a directory with nothing but symlinks and directories in it.
+only_links() {
+  local f="${1%/}" hit
+  [ -L "$f" ] && return 0
+  [ -d "$f" ] || return 1
+  # a find error (unreadable subdir) keeps the entry listed: it may hold real files
+  hit="$(find "$f" ! -type l ! -type d -print -quit 2>/dev/null)" && [ -z "$hit" ]
+}
+
 # git status of worktree $1 (more git status flags after it) as \1-separated entries, without what codegraph leaves in .codegraph/: its untracked dir and its ignored files. Tracked changes there (it may have a committed .gitignore) still show. tr because $(...) drops NUL bytes.
 wt_status() {
   local path="$1"
@@ -628,9 +641,10 @@ wt_status() {
 }
 
 # One JSON object per line for each worktree under $1, only the one matching branch or path $5 if given (kept out of $(...): bash 3.2 mis-parses case inside it).
+# If $6 is true, passes --ignored to git status and includes ignored entries (excluding only_links) in .ignored.
 list_rows() {
-  local root="$1" default="$2" prs="$3" remote="$4" only="${5:-}" path line head dirty missing ref name merged rc out pr oid ahead
-  worktree_porcelain | while IFS= read -r line; do
+  local root="$1" default="$2" prs="$3" remote="$4" only="${5:-}" with_ignored="${6:-false}" path line head dirty missing ref name merged rc out pr oid ahead ignored ent ign
+  while IFS= read -r line; do
     case "$line" in
       "worktree "*) path="${line#worktree }" ;;
       "HEAD "*) head="${line#HEAD }" ;;
@@ -646,8 +660,23 @@ list_rows() {
         [ -z "$only" ] || [ "$name" = "$only" ] || [ "$path" = "$only" ] || continue
         dirty=false
         missing=false
+        ignored="[]"
         if [ -d "$path" ]; then
-          if out="$(wt_status "$path" --untracked-files=normal 2>/dev/null)"; then
+          if [ "$with_ignored" = true ]; then
+            if out="$(wt_status "$path" --ignored --untracked-files=normal 2>/dev/null)"; then
+              ign=""
+              while IFS= read -r -d $'\1' ent; do
+                case "$ent" in
+                  '!! '*) only_links "$path/${ent:3}" || ign="$ign${ent:3}"$'\1' ;;
+                  ?*) dirty=true ;;
+                esac
+              done <<<"$out"
+              [ -z "$ign" ] || ignored="$(printf '%s' "$ign" | jq -R -s -c 'split("\u0001") | map(select(length > 0))')"
+            else
+              dirty=null
+              ignored=null
+            fi
+          elif out="$(wt_status "$path" --untracked-files=normal 2>/dev/null)"; then
             [ -z "$out" ] || dirty=true
           else
             dirty=null
@@ -676,9 +705,10 @@ list_rows() {
             case "$rc" in 0) ahead=false ;; 1) ahead=true ;; esac
           fi
         fi
-        jq -cn --arg path "$path" --arg branch "$name" --argjson dirty "$dirty" --argjson merged "$merged" --argjson missing "$missing" --argjson remote "$remote" --argjson pr "$pr" --argjson ahead "$ahead" \
+        jq -cn --arg path "$path" --arg branch "$name" --argjson dirty "$dirty" --argjson merged "$merged" --argjson missing "$missing" --argjson remote "$remote" --argjson pr "$pr" --argjson ahead "$ahead" --argjson with_ignored "$with_ignored" --argjson ignored "$ignored" \
           '{path: $path, branch: (if $branch == "" then null else $branch end), dirty: $dirty, merged: $merged, missing: $missing}
-           + if $remote then {pr: ($pr | if . == null then null else {number, state, base: .baseRefName, ahead: $ahead} end)} else {} end' ;;
+           + if $remote then {pr: ($pr | if . == null then null else {number, state, base: .baseRefName, ahead: $ahead} end)} else {} end
+           + if $with_ignored then {ignored: $ignored} else {} end' ;;
     esac
-  done
+  done <<<"$wt_porcelain"
 }

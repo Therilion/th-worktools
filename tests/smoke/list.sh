@@ -258,3 +258,17 @@ out="$(cd "$TMP/repo" && GIT_CEILING_DIRECTORIES="$TMP" "$WT" list 2>&1)" || fai
 line="$(printf '%s\n' "$out" | grep -F "feature/broken-git")" || fail "$name: no aparece la rama: [$out]"
 case "$line" in *"dirty unknown"*) ;; *) fail "$name: la línea no dice dirty unknown: [$line]" ;; esac
 pass "$name"
+
+name="list sin --ignored no lista archivos ignorados y marca dirty false si un directorio sin seguimiento solo tiene ignorados"
+common="$(git -C "$TMP/repo" rev-parse --git-common-dir)"
+case "$common" in /*) ;; *) common="$TMP/repo/$common" ;; esac
+printf '%s\n' '*.ign' >> "$common/info/exclude"
+(cd "$TMP/repo" && "$WT" new feature/ign-dir) || fail "$name: th-wt new falló"
+dest="$HOME/.worktrees/acme/demo/feature-ign-dir"
+mkdir -p "$dest/only_ign_dir"
+echo x > "$dest/only_ign_dir/a.ign"
+out="$(cd "$TMP/repo" && "$WT" list --json 2>/dev/null)" || fail "$name: th-wt list --json falló"
+entry="$(printf '%s' "$out" | jq -S -c '.worktrees[] | select(.branch == "feature/ign-dir")')"
+expected="{\"branch\":\"feature/ign-dir\",\"dirty\":false,\"merged\":true,\"missing\":false,\"path\":\"$dest\"}"
+[ "$entry" = "$expected" ] || fail "$name: entrada=[$entry]"
+pass "$name"
