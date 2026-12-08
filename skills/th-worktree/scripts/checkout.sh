@@ -2,14 +2,8 @@
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 # shellcheck disable=SC2154 # $repo is set by resolve_repo in lib.sh
 
-# Prints the path of the worktree where branch $1 is checked out, or nothing if none.
-# No exit inside awk: it reads all of git's output, so git never gets SIGPIPE.
-find_worktree_for_branch() {
-  git worktree list --porcelain | awk -v t="branch refs/heads/$1" '/^worktree /{p=substr($0,10)} $0==t{print p}'
-}
-
 checkout_worktree() {
-  local branch dest remote json remote_heads busy_path track=0 pr_copy=0
+  local branch dest remote json remote_heads busy_path porcelain in_use track=0 pr_copy=0
   case "${1:-}" in
     "") bad_usage "missing <branch>" ;;
     -h|--help) usage; exit 0 ;;
@@ -37,8 +31,11 @@ checkout_worktree() {
   [ "$pr_copy" = 1 ] || read_repo_conf
 
   if git show-ref --verify --quiet "refs/heads/$branch"; then
-    busy_path="$(find_worktree_for_branch "$branch")"
+    porcelain="$(worktree_porcelain)" || exit 1
+    busy_path="$(awk -v t="branch refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0==t{print p}' <<<"$porcelain")"
     [ -z "$busy_path" ] || die 4 "branch $branch is already checked out in $busy_path"
+    in_use="$(branch_in_use "$branch" "$porcelain" "")" || exit 1
+    [ -z "$in_use" ] || die 4 "branch $branch is being ${in_use%%$'\t'*} in ${in_use#*$'\t'}"
     echo "th-wt: creating worktree $dest (branch $branch)" >&2
     git worktree add -q "$dest" "$branch" || die 1 "git worktree add failed"
   else
