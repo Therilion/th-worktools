@@ -3,7 +3,7 @@
 # shellcheck disable=SC2154 # $repo is set by resolve_repo in lib.sh
 
 new_worktree() {
-  local branch base json dest default remote_heads
+  local branch base json dest default="" ls_out remote_exists="" f1 f2 f3
   case "${1:-}" in
     "") bad_usage "missing <branch>" ;;
     -h|--help) usage; exit 0 ;;
@@ -29,10 +29,15 @@ new_worktree() {
   worktree_dest "$branch"
   read_repo_conf
 
-  default="$(origin_default_branch)" || die 4 "cannot read origin (unreachable or no access)"
-
-  remote_heads="$(git ls-remote --heads origin "refs/heads/$branch")" || die 4 "cannot read origin (unreachable or no access)"
-  if git show-ref --verify --quiet "refs/heads/$branch" || [ -n "$remote_heads" ]; then
+  ls_out="$(git ls-remote --symref origin HEAD "refs/heads/$branch")" || die 4 "cannot read origin (unreachable or no access)"
+  while IFS=$' \t' read -r f1 f2 f3; do
+    if [ "$f1" = "ref:" ] && [ "$f3" = HEAD ]; then
+      default="${f2#refs/heads/}"
+    elif [ "$f1" != "ref:" ] && [ "$f2" = "refs/heads/$branch" ]; then
+      remote_exists=1
+    fi
+  done <<<"$ls_out"
+  if git show-ref --verify --quiet "refs/heads/$branch" || [ -n "$remote_exists" ]; then
     die 4 "branch already exists: $branch"
   fi
 

@@ -104,3 +104,45 @@ out="$(cd "$TMP/repo" && "$WT" new fix/amb --base release/amb 2>&1)" || err=$?
 dest="$HOME/.worktrees/acme/demo/fix-amb"
 [ "$(git -C "$dest" rev-parse HEAD)" = "$(git -C "$TMP/origin.git" rev-parse refs/heads/release/amb)" ] || fail "$name: no parte del commit de origin"
 pass "$name"
+
+name="new consulta origin una sola vez antes del fetch de la base"
+real_git="$(command -v git)"
+shim="$TMP/bin-new-calls"
+log="$TMP/new-calls.log"
+mkdir -p "$shim"
+cat >"$shim/git" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$log"
+exec "$real_git" "\$@"
+EOF
+chmod +x "$shim/git"
+: > "$log"
+(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" new feature/once) || fail "$name: th-wt new falló"
+ls_count="$(grep -c '^ls-remote ' "$log" || true)"
+fetch_count="$(grep -c '^fetch ' "$log" || true)"
+[ "$ls_count" = 1 ] || fail "$name: esperaba 1 ls-remote, hubo $ls_count: [$(cat "$log")]"
+[ "$fetch_count" = 1 ] || fail "$name: esperaba 1 fetch, hubo $fetch_count: [$(cat "$log")]"
+first_ls="$(grep -n '^ls-remote ' "$log" | head -n1 | cut -d: -f1)"
+first_fetch="$(grep -n '^fetch ' "$log" | head -n1 | cut -d: -f1)"
+[ "$first_ls" -lt "$first_fetch" ] || fail "$name: ls-remote no ocurrió antes que fetch"
+[ -d "$HOME/.worktrees/acme/demo/feature-once" ] || fail "$name: no se creó el worktree"
+pass "$name"
+
+name="new ignora refs/heads/<rama>/HEAD al buscar la rama por defecto y no lo confunde con refs/heads/<rama>"
+git -C "$TMP/other" checkout -q -b foo/HEAD
+git -C "$TMP/other" commit -q --allow-empty -m "foo HEAD branch"
+git -C "$TMP/other" push -q origin foo/HEAD
+(cd "$TMP/repo" && "$WT" new foo) || fail "$name: th-wt new foo falló"
+dest="$HOME/.worktrees/acme/demo/foo"
+[ "$(git -C "$dest" rev-parse HEAD)" = "$(git -C "$TMP/origin.git" rev-parse main)" ] || fail "$name: foo no partió de origin/main"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" new foo/HEAD 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: foo/HEAD: exit=$rc, esperado 4: [$err]"
+case "$err" in *"branch already exists: foo/HEAD"*) ;; *) fail "$name: foo/HEAD: mensaje inesperado: [$err]" ;; esac
+git -C "$TMP/origin.git" symbolic-ref HEAD refs/heads/nonexistent
+rc=0
+err="$(cd "$TMP/repo" && "$WT" new foo-nodef 2>&1)" || rc=$?
+git -C "$TMP/origin.git" symbolic-ref HEAD refs/heads/main
+[ "$rc" = 4 ] || fail "$name: sin HEAD válido: exit=$rc, esperado 4: [$err]"
+case "$err" in *"cannot determine origin's default branch"*) ;; *) fail "$name: sin HEAD válido: mensaje inesperado: [$err]" ;; esac
+pass "$name"

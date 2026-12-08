@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck source=lib.sh source-path=SCRIPTDIR
-# shellcheck disable=SC2154 # $repo is set by resolve_repo in lib.sh
+# shellcheck disable=SC2154 # $repo and $wt_porcelain are set by resolve_repo in lib.sh
 
 # Names in pr-reviews/pr-<n>/ (dir $1) other than code, one per line.
 pr_dir_names() {
@@ -22,27 +22,18 @@ is_pr_worktree() {
   [ "$2" = "${3}pr-reviews/pr-$n/code" ]
 }
 
-# True if $1 (a trailing / is dropped) is a symlink, or a directory with nothing but symlinks and directories in it.
-only_links() {
-  local f="${1%/}" hit
-  [ -L "$f" ] && return 0
-  [ -d "$f" ] || return 1
-  # a find error (unreadable subdir) keeps the entry listed: it may hold real files
-  hit="$(find "$f" ! -type l ! -type d -print -quit 2>/dev/null)" && [ -z "$hit" ]
-}
-
-# Prints "<head_oid>\t<branch>" (branch empty if detached) for the worktree at resolved path $1; nothing if none.
+# Prints "<head_oid>\t<branch>" (branch empty if detached) for the worktree at resolved path $1 in porcelain $2 (default $wt_porcelain); nothing if none.
 # Kept out of $(...): bash 3.2 mis-parses case inside command substitution.
 worktree_at_path() {
-  local target="$1" wt_path="" head="" line
-  worktree_porcelain | while IFS= read -r line; do
+  local target="$1" src="${2:-$wt_porcelain}" wt_path="" head="" line
+  while IFS= read -r line; do
     case "$line" in
       "worktree "*) wt_path="${line#worktree }"; head="" ;;
       "HEAD "*) head="${line#HEAD }" ;;
       "branch "*) [ "$wt_path" != "$target" ] || printf '%s\t%s\n' "$head" "${line#branch refs/heads/}" ;;
       detached) [ "$wt_path" != "$target" ] || printf '%s\t\n' "$head" ;;
     esac
-  done
+  done <<<"$src"
 }
 
 # Sets $keep_match to the first keep pattern in conf_keep matching branch $1; returns 1 if none.
@@ -60,7 +51,7 @@ match_keep_branch() {
 }
 
 close_worktree() {
-  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing unpushed ignored=[] out shown ent unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n="" porcelain in_use
+  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing unpushed ignored=[] unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n="" porcelain in_use cur_branch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
@@ -95,16 +86,15 @@ close_worktree() {
   if [ "$detached" = true ]; then
     [ "$remote" = false ] || die 2 "--remote needs a branch: $path_arg has a detached HEAD"
     default="$(local_default_branch)"
-    row="$(list_rows "$root" "$default" "$prs" "$remote" "$path_arg")"
+    row="$(list_rows "$root" "$default" "$prs" "$remote" "$path_arg" true)"
   else
     # read before anything else: a commit that lands later must not be deleted with the branch
     oid="$(git rev-parse --verify -q "refs/heads/$branch")" || die 4 "no worktree for branch $branch under $root"
     if [ -z "$path_arg" ]; then
-      porcelain="$(worktree_porcelain)" || exit 1
-      has_worktree_under "$porcelain" "$root" "$branch" || die 4 "no worktree for branch $branch under $root"
+      has_worktree_under "$wt_porcelain" "$root" "$branch" || die 4 "no worktree for branch $branch under $root"
     fi
     if [ "$remote" = true ]; then load_remote 1000 "$branch"; else default="$(local_default_branch)"; fi
-    row="$(list_rows "$root" "$default" "$prs" "$remote" "${path_arg:-$branch}")"
+    row="$(list_rows "$root" "$default" "$prs" "$remote" "${path_arg:-$branch}" true)"
   fi
   if [ -z "$row" ]; then
     if [ -n "$path_arg" ]; then die 4 "no worktree at $path_arg under $root"
@@ -112,7 +102,7 @@ close_worktree() {
   fi
   # path goes last: read splits on tabs, so a path with spaces stays whole
   # covered: the PR was merged and no local commit came after it, so unpushed commits are in the PR
-  IFS=$'\t' read -r dirty merged missing covered pr path < <(jq -r '[.dirty, .merged, .missing, (.pr.state == "MERGED" and .pr.ahead == false), (.pr | tojson), .path] | map(tostring) | join("\t")' <<<"$row")
+  IFS=$'\t' read -r dirty merged missing covered pr ignored path < <(jq -r '[.dirty, .merged, .missing, (.pr.state == "MERGED" and .pr.ahead == false), (.pr | tojson), (.ignored | tojson), .path] | map(tostring) | join("\t")' <<<"$row")
   [ "$dirty" != null ] || [ "$missing" = true ] || unreadable=true
   # a PR worktree is review/pr-<n> at pr-reviews/pr-<n>/code; the other files in pr-reviews/pr-<n>/ outlive it
   if [ "$detached" = false ] && is_pr_worktree "$branch" "$path" "$root"; then
@@ -122,16 +112,6 @@ close_worktree() {
   fi
   # commits of mine after the PR: from the branch's creation (first reflog entry) to its tip, minus what origin already has (a merged-in base, or pushed work); unknown (null) without a reflog
   [ -z "$created" ] || after_pr="$(git rev-list --count "$oid" --not "$created" --remotes=origin 2>/dev/null)" || after_pr=null
-  # ignored files are deleted with the directory but never block; only names are read (directories come collapsed). -z (in wt_status): git does not quote names
-  if [ "$missing" = false ] && out="$(wt_status "$path" --ignored --untracked-files=normal 2>/dev/null)"; then
-    # a symlink, or a collapsed dir holding only symlinks (docs/ for docs/local), is a link to the main checkout: deleting it loses nothing
-    shown=""
-    while IFS= read -r -d $'\1' ent; do
-      [[ "$ent" == '!! '* ]] || continue
-      only_links "$path/${ent:3}" || shown="$shown${ent:3}"$'\1'
-    done <<<"$out"
-    ignored="$(printf '%s' "$shown" | jq -R -s -c 'split("\u0001") | map(select(length > 0))')"
-  elif [ "$missing" = false ]; then ignored=null; fi
   # a PR worktree has no unpushed count: after_pr takes its place
   if [ "$is_pr" = true ]; then lost="$after_pr" unpushed=null
   elif [ "$detached" = true ]; then
@@ -142,15 +122,14 @@ close_worktree() {
     lost="$unpushed"
     [ "$covered" = false ] || lost=0
   fi
-  porcelain="" in_use=""
+  in_use=""
   if [ "$detached" = false ]; then
-    porcelain="$(worktree_porcelain)" || exit 1
-    in_use="$(branch_in_use "$branch" "$porcelain" "$path")" || exit 1
+    in_use="$(branch_in_use "$branch" "$wt_porcelain" "$path")" || exit 1
   fi
   if { [ "$dirty" = true ] || [ "$unreadable" = true ] || [ "$lost" != 0 ]; } && [ "$force" = 0 ]; then del_wt=false
   elif [ "$detached" = true ]; then :
   # a branch checked out elsewhere must survive: update-ref would leave that worktree on a dangling branch
-  elif [ "$(grep -cxF "branch refs/heads/$branch" <<<"$porcelain" || true)" -gt 1 ]; then kept="still checked out in another worktree"
+  elif [ "$(grep -cxF "branch refs/heads/$branch" <<<"$wt_porcelain" || true)" -gt 1 ]; then kept="still checked out in another worktree"
   elif [ -n "$in_use" ]; then kept="it is being ${in_use%%$'\t'*} in ${in_use#*$'\t'}"
   elif [ "$is_pr" = true ] && [ "$lost" = 0 ]; then del_br=true
   # only reachable with --force: the branch may hold commits of mine that nothing else has
@@ -174,6 +153,25 @@ close_worktree() {
     here="$(pwd -P)"
     case "$here/" in "$path/"*) die 4 "cannot close $path from inside it: run close from another directory" ;; esac
     [ "$del_wt" = true ] || die 4 "$why (use --force to close anyway)"
+    # re-read before deleting so a worktree added or switched since resolve_repo is still seen (a detached HEAD has no branch to protect)
+    if [ "$detached" = false ]; then
+      porcelain="$(worktree_porcelain)" || exit 1
+      wt_info="$(worktree_at_path "$path" "$porcelain")"
+      IFS=$'\t' read -r _ cur_branch <<<"$wt_info"
+      [ "$cur_branch" = "$branch" ] || die 4 "$path is no longer on branch $branch (it changed while closing); nothing deleted"
+      if [ "$del_br" = true ]; then
+        if [ "$(grep -cxF "branch refs/heads/$branch" <<<"$porcelain" || true)" -gt 1 ]; then
+          del_br=false
+          kept="still checked out in another worktree"
+        else
+          in_use="$(branch_in_use "$branch" "$porcelain" "$path")" || exit 1
+          if [ -n "$in_use" ]; then
+            del_br=false
+            kept="it is being ${in_use%%$'\t'*} in ${in_use#*$'\t'}"
+          fi
+        fi
+      fi
+    fi
     # codegraph's index is untracked, and git refuses to remove a worktree with untracked files; a symlink may point to the main checkout's index, and anything tracked there must not be deleted: leave those (an ignored index goes with the worktree); no `codegraph uninit`: it also removes the git hooks that every worktree of the repo shares
     if [ -d "$path/.codegraph" ] && [ ! -L "$path/.codegraph" ] && [ -z "$(git -C "$path" ls-files -- .codegraph)" ]; then
       rm -rf "$path/.codegraph"

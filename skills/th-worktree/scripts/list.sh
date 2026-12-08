@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # shellcheck source=lib.sh source-path=SCRIPTDIR
-# shellcheck disable=SC2154 # $repo and $pr_limit are set by resolve_repo in lib.sh
+# shellcheck disable=SC2154 # $repo, $pr_limit and $wt_porcelain are set by resolve_repo in lib.sh
 
 list_worktrees() {
-  local default="" root rows="" json=0 remote=false prs=null porcelain
+  local default="" root rows="" json=0 remote=false prs=null
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1; shift ;;
@@ -14,8 +14,7 @@ list_worktrees() {
   resolve_repo
   root="$(worktrees_root)"
   if [ "$remote" = true ]; then
-    porcelain="$(worktree_porcelain)" || exit 1
-    if has_worktree_under "$porcelain" "$root"; then
+    if has_worktree_under "$wt_porcelain" "$root"; then
       load_remote "$pr_limit"
       rows="$(list_rows "$root" "$default" "$prs" "$remote")"
     fi
