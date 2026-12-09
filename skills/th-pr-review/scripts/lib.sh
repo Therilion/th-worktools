@@ -1,0 +1,413 @@
+# shellcheck shell=bash
+
+die() { echo "th-review: $2" >&2; exit "$1"; }
+bad_usage() { [ $# -eq 0 ] || echo "th-review: $1" >&2; usage >&2; exit 2; }
+# For an argument no option arm matched: -h/--help prints usage (exit 0), anything else is a usage error.
+bad_arg() {
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    -*) bad_usage "unknown option: $1" ;;
+    *) bad_usage "unexpected argument: $1" ;;
+  esac
+}
+
+# Resolves the PR worktree from the current directory: branch review/pr-<n> and path .../pr-reviews/pr-<n>/code.
+# Sets $pr_num, $pr_code_dir, $pr_dir, and $repo (owner/repo from origin). Exits 4 otherwise.
+resolve_pr_worktree() {
+  local branch n_branch url
+  pr_code_dir="$(git rev-parse --show-toplevel 2>/dev/null)" || die 4 "not a PR worktree; open it with th-wt pr <n>"
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  branch="$(git -C "$pr_code_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+  case "$branch" in
+    review/pr-*) n_branch="${branch#review/pr-}" ;;
+    *) die 4 "not a PR worktree; open it with th-wt pr <n>" ;;
+  esac
+  case "$n_branch" in
+    ""|*[!0-9]*|0*) die 4 "not a PR worktree; open it with th-wt pr <n>" ;;
+  esac
+  case "$pr_code_dir" in
+    */pr-reviews/pr-"$n_branch"/code) ;;
+    *) die 4 "not a PR worktree; open it with th-wt pr <n>" ;;
+  esac
+  # shellcheck disable=SC2034 # read by callers (draft.sh, publish.sh)
+  pr_num="$n_branch"
+  # shellcheck disable=SC2034 # read by callers
+  pr_dir="${pr_code_dir%/code}"
+
+  url="$(git -C "$pr_code_dir" config --get remote.origin.url || true)"
+  [ -n "$url" ] || die 4 "no 'origin' remote configured"
+  repo="$(printf '%s' "$url" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
+  case "/$repo/" in
+    *[:@]*|*//*|*/./*|*/../*) die 4 "unsupported origin URL: $url" ;;
+    /*/*/) ;;
+    *) die 4 "unsupported origin URL: $url" ;;
+  esac
+}
+
+# Resolves $base (origin/<branch>), $base_name (<branch>), and $base_sha from $1 (or local refs/remotes/origin/HEAD).
+# Needs $pr_code_dir from resolve_pr_worktree. Offline: only local refs.
+resolve_base() {
+  local ref
+  if [ -n "${1:-}" ]; then
+    ref="refs/remotes/origin/$1"
+    git -C "$pr_code_dir" show-ref --verify -q "$ref" || die 4 "no local ref for base: origin/$1"
+  else
+    ref="$(git -C "$pr_code_dir" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)"
+    case "$ref" in refs/remotes/origin/*) ;; *) die 4 "no default branch for origin; pass --base" ;; esac
+    git -C "$pr_code_dir" show-ref --verify -q "$ref" || die 4 "no default branch for origin; pass --base"
+  fi
+  base="${ref#refs/remotes/}"
+  # shellcheck disable=SC2034 # read by callers
+  base_name="${base#origin/}"
+  # shellcheck disable=SC2034 # read by callers
+  base_sha="$(git -C "$pr_code_dir" rev-parse "$ref")" || die 1 "cannot resolve $ref"
+}
+
+COMMENTS_AWK=""
+IFS= read -r -d '' COMMENTS_AWK <<'AWK' || true
+function trim(s) {
+  sub(/^[ \t]+/, "", s)
+  sub(/[ \t]+$/, "", s)
+  return s
+}
+function fail(line, msg) {
+  print "th-review: " fname ":" line ": " msg > "/dev/stderr"
+  err = 1
+  exit 4
+}
+function trim_blank_lines(txt,  n, arr, i, start, end, out) {
+  n = split(txt, arr, "\n")
+  start = 1
+  while (start <= n && arr[start] ~ /^[ \t]*$/) start++
+  end = n
+  while (end >= start && arr[end] ~ /^[ \t]*$/) end--
+  out = ""
+  for (i = start; i <= end; i++) out = (i == start ? "" : out "\n") arr[i]
+  return out
+}
+function finish_comment(  b) {
+  if (!in_comment) return
+  b = trim_blank_lines(cur_body)
+  if (b == "") fail(cur_src_line, "comment has no body")
+  nc++
+  c_path[nc] = cur_path
+  c_line[nc] = cur_line
+  c_start[nc] = cur_start
+  c_src[nc] = cur_src_line
+  c_body[nc] = b
+  in_comment = 0
+  cur_body = ""
+}
+BEGIN {
+  fm = 0
+  fm_done = 0
+  has_event = 0
+  section = ""
+  has_inline = 0
+  has_summary = 0
+  summary_line = 0
+  in_comment = 0
+  fence = 0
+  fence_line = 0
+  nc = 0
+  summary = ""
+  err = 0
+}
+{
+  line = $0
+  sub(/\r$/, "", line)
+  gsub(/[\036\037]/, " ", line)
+
+  if (NR == 1) {
+    if (line ~ /^---[ \t]*$/) { fm = 1; next }
+    fail(1, "missing front-matter")
+  }
+
+  if (fm) {
+    if (line ~ /^---[ \t]*$/) {
+      if (!has_event) fail(NR, "missing 'event' in front-matter")
+      fm = 0
+      fm_done = 1
+      next
+    }
+    if (line ~ /^##([ \t]|$)/) fail(NR, "unterminated front-matter")
+    if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
+    pos = index(line, ":")
+    if (pos == 0) fail(NR, "expected 'event: <COMMENT|APPROVE|REQUEST_CHANGES>'")
+    key = trim(substr(line, 1, pos - 1))
+    if (key != "event") fail(NR, "unknown front-matter key '" key "' (only 'event' is allowed)")
+    if (has_event) fail(NR, "duplicate 'event' key")
+    val = substr(line, pos + 1)
+    sub(/#.*$/, "", val)
+    val = trim(val)
+    if (val != "COMMENT" && val != "APPROVE" && val != "REQUEST_CHANGES") {
+      fail(NR, "invalid event '" val "' (expected COMMENT, APPROVE, or REQUEST_CHANGES)")
+    }
+    event = val
+    has_event = 1
+    next
+  }
+
+  # Track fenced code blocks inside sections
+  if (fence) {
+    if (line ~ "^ ? ? ?" fch "+[ \t]*$") {
+      tline = line
+      sub(/^ +/, "", tline)
+      sub(/[ \t]+$/, "", tline)
+      if (length(tline) >= flen) fence = 0
+    }
+    if (in_comment) cur_body = (cur_body == "" ? "" : cur_body "\n") line
+    else if (section == "summary") summary = (summary == "" ? "" : summary "\n") line
+    next
+  }
+  if (line ~ /^ ? ? ?(```+|~~~+)/) {
+    tline = line
+    sub(/^[ ]+/, "", tline)
+    fch = substr(tline, 1, 1)
+    if (fch == "`") match(tline, /^`+/); else match(tline, /^~+/)
+    flen = RLENGTH
+    if (fch != "`" || index(substr(tline, flen + 1), "`") == 0) {
+      fence = 1
+      fence_line = NR
+      if (in_comment) cur_body = (cur_body == "" ? "" : cur_body "\n") line
+      else if (section == "summary") summary = (summary == "" ? "" : summary "\n") line
+      else fail(NR, "unexpected content outside section")
+      next
+    }
+  }
+
+  if (line ~ /^###([ \t]|$)/) {
+    if (section != "inline") fail(NR, "comment header '###' outside '## Inline'")
+    finish_comment()
+    spec = trim(substr(line, 4))
+    # Split at the last colon
+    last_colon = 0
+    for (i = length(spec); i >= 1; i--) {
+      if (substr(spec, i, 1) == ":") { last_colon = i; break }
+    }
+    if (last_colon == 0) fail(NR, "expected '### <path>:<line>'")
+    p = trim(substr(spec, 1, last_colon - 1))
+    lspec = trim(substr(spec, last_colon + 1))
+    if (p == "") fail(NR, "missing file path in comment header")
+    if (lspec ~ /^[1-9][0-9]*$/) {
+      sline = ""
+      eline = lspec + 0
+      ckey = p ":" eline
+    } else if (lspec ~ /^[1-9][0-9]*-[1-9][0-9]*$/) {
+      dash = index(lspec, "-")
+      sline = substr(lspec, 1, dash - 1) + 0
+      eline = substr(lspec, dash + 1) + 0
+      if (sline >= eline) fail(NR, "invalid line range '" lspec "' (start must be less than end)")
+      ckey = p ":" sline "-" eline
+    } else {
+      fail(NR, "invalid line specification '" lspec "'")
+    }
+    if (ckey in seen_key) fail(NR, "duplicate comment for " ckey "; merge them")
+    seen_key[ckey] = 1
+    in_comment = 1
+    cur_path = p
+    cur_line = eline
+    cur_start = sline
+    cur_src_line = NR
+    cur_body = ""
+    next
+  }
+
+  if (line ~ /^##([ \t]|$)/) {
+    h = trim(substr(line, 3))
+    if (h == "Inline") {
+      if (has_inline) fail(NR, "duplicate '## Inline' section")
+      finish_comment()
+      section = "inline"
+      has_inline = 1
+    } else if (h == "Summary") {
+      if (has_summary) fail(NR, "duplicate '## Summary' section")
+      finish_comment()
+      section = "summary"
+      has_summary = 1
+      summary_line = NR
+    } else {
+      fail(NR, "unknown section '## " h "' (only '## Inline' and '## Summary' are allowed)")
+    }
+    next
+  }
+
+  if (in_comment) {
+    cur_body = (cur_body == "" ? "" : cur_body "\n") line
+  } else if (section == "summary") {
+    summary = (summary == "" ? "" : summary "\n") line
+  } else if (line !~ /^[ \t]*$/) {
+    fail(NR, "unexpected content outside section")
+  }
+}
+END {
+  if (err) exit 4
+  if (NR == 0) fail(1, "missing front-matter")
+  if (fm || !fm_done) fail(NR, "unterminated front-matter")
+  if (fence) fail(fence_line, "unterminated code block")
+  finish_comment()
+  summary = trim_blank_lines(summary)
+  if ((event == "COMMENT" || event == "REQUEST_CHANGES") && (!has_summary || summary == "")) {
+    fail((has_summary ? summary_line : NR), "'## Summary' is required for " event)
+  }
+  printf "%s\037%s", event, summary
+  for (i = 1; i <= nc; i++) {
+    printf "\036%s\037%s\037%s\037%s\037%s", c_path[i], c_line[i], c_start[i], c_src[i], c_body[i]
+  }
+}
+AWK
+
+# Parses comments.md ($1) into JSON {event, comments: [{path, line, start_line?, body, src_line}], summary}.
+# Prints errors to stderr and exits 4 on invalid format.
+parse_comments_md() {
+  local file="$1" raw rc=0
+  { [ -f "$file" ] && [ -r "$file" ]; } || die 4 "cannot read $file"
+  raw="$(LC_ALL=C awk -v fname="${file##*/}" "$COMMENTS_AWK" "$file")" || rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  printf '%s' "$raw" | jq -Rs '
+    split("\u001e")
+    | (.[0] | split("\u001f")) as $hdr
+    | (.[1:] | map(
+        split("\u001f")
+        | {path: .[0], line: (.[1] | tonumber), body: .[4], src_line: (.[3] | tonumber)}
+          + (if .[2] != "" then {start_line: (.[2] | tonumber)} else {} end)
+      )) as $comments
+    | {event: $hdr[0], comments: $comments, summary: ($hdr[1] // "")}
+  '
+}
+
+# Validates all inline comments in parsed JSON ($2) against the new-side hunks of merge-base($1, HEAD)..HEAD.
+# Exits 4 with '<path>:<line> is outside the diff; move it to the summary' on any out-of-diff line or range.
+validate_diff_lines() {
+  local base_ref="$1" parsed="$2" mb diff_out hunks entry path line start_line label ok
+  mb="$(git -C "$pr_code_dir" merge-base "$base_ref" HEAD 2>/dev/null)" || die 4 "no merge base between $base_ref and HEAD"
+  diff_out="$(git -C "$pr_code_dir" -c core.quotePath=false diff -U3 --inter-hunk-context=0 --diff-algorithm=default --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ "$mb" HEAD)" || die 1 "git diff failed"
+  hunks="$(printf '%s\n' "$diff_out" | LC_ALL=C awk '
+    /^diff --git / { in_hdr = 1; cur = ""; expect_plus = 0; next }
+    in_hdr && /^--- / { expect_plus = 1; next }
+    expect_plus && /^\+\+\+ b\// { cur = substr($0, 7); sub(/\t$/, "", cur); expect_plus = 0; in_hdr = 0; next }
+    expect_plus && /^\+\+\+ \/dev\/null/ { cur = ""; expect_plus = 0; in_hdr = 0; next }
+    { expect_plus = 0 }
+    /^@@ / && cur != "" {
+      in_hdr = 0
+      s = $0
+      sub(/^@@ [^+]+\+/, "", s)
+      sub(/ @@.*/, "", s)
+      if (index(s, ",") > 0) {
+        split(s, a, ",")
+        st = a[1] + 0
+        cnt = a[2] + 0
+      } else {
+        st = s + 0
+        cnt = 1
+      }
+      if (cnt > 0) printf "%s\t%d\t%d\n", cur, st, st + cnt - 1
+    }
+  ')"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    path="${entry%%$'\t'*}"
+    entry="${entry#*$'\t'}"
+    start_line="${entry%%$'\t'*}"
+    entry="${entry#*$'\t'}"
+    line="${entry%%$'\t'*}"
+    label="${entry#*$'\t'}"
+    ok="$(printf '%s\n' "$hunks" | LC_ALL=C awk -F'\t' -v p="$path" -v s="$start_line" -v e="$line" '
+      $1 == p && ($2 + 0) <= (s + 0) && (e + 0) <= ($3 + 0) { found = 1; exit }
+      END { print (found ? 1 : 0) }
+    ')"
+    [ "$ok" = 1 ] || die 4 "$label is outside the diff; move it to the summary"
+  done < <(printf '%s' "$parsed" | jq -r '.comments[] | "\(.path)\t\(.start_line // .line)\t\(.line)\t\(if .start_line then "\(.path):\(.start_line)-\(.line)" else "\(.path):\(.line)" end)"')
+}
+
+# Counts whitespace-separated words in $1.
+count_words() {
+  printf '%s\n' "$1" | LC_ALL=C awk '{ n += NF } END { print n + 0 }'
+}
+
+# Checks word limits (>80 per inline comment, >350 for summary) on parsed JSON ($1).
+# Prints warnings to stderr and sets $warnings_json to a JSON array of warning strings.
+check_word_limits() {
+  local parsed="$1" warnings=() item label body wc summary_text w
+  local count
+  count="$(printf '%s' "$parsed" | jq '.comments | length')"
+  local i=0
+  while [ "$i" -lt "$count" ]; do
+    item="$(printf '%s' "$parsed" | jq -c --argjson i "$i" '.comments[$i]')"
+    label="$(printf '%s' "$item" | jq -r 'if .start_line then "\(.path):\(.start_line)-\(.line)" else "\(.path):\(.line)" end')"
+    body="$(printf '%s' "$item" | jq -r '.body')"
+    wc="$(count_words "$body")"
+    if [ "$wc" -gt 80 ]; then
+      w="$label has $wc words (limit 80)"
+      echo "th-review: warning: $w" >&2
+      warnings+=("$w")
+    fi
+    i=$((i + 1))
+  done
+  summary_text="$(printf '%s' "$parsed" | jq -r '.summary')"
+  if [ -n "$summary_text" ]; then
+    wc="$(count_words "$summary_text")"
+    if [ "$wc" -gt 350 ]; then
+      w="summary has $wc words (limit 350)"
+      echo "th-review: warning: $w" >&2
+      warnings+=("$w")
+    fi
+  fi
+  if [ "${#warnings[@]}" -eq 0 ]; then
+    # shellcheck disable=SC2034 # read by callers
+    warnings_json="[]"
+  else
+    # shellcheck disable=SC2034 # read by callers
+    warnings_json="$(printf '%s\n' "${warnings[@]}" | jq -R . | jq -s .)"
+  fi
+}
+
+# Reads and validates state.json ($1). Sets $state_json (empty if file does not exist).
+# Exits 4 if the file exists and is invalid JSON or missing required §5.4 fields.
+read_state() {
+  local file="$1"
+  state_json=""
+  [ -e "$file" ] || return 0
+  { [ -f "$file" ] && [ -r "$file" ]; } || die 4 "state.json is not valid; fix or remove it"
+  jq -e '
+    type == "object"
+    and (.pr | type == "number")
+    and (.repo | type == "string")
+    and (.base | type == "string")
+    and (.current | (
+      type == "object"
+      and (.revision | type == "number")
+      and (.head_sha | type == "string")
+      and (.base_sha | type == "string")
+      and (.date | type == "string")
+      and has("event") and ((.event == null) or (.event | type == "string"))
+      and (.published | type == "boolean")
+      and has("review_url") and ((.review_url == null) or (.review_url | type == "string"))
+    ))
+    and (.history | type == "array")
+  ' "$file" >/dev/null 2>&1 || die 4 "state.json is not valid; fix or remove it"
+  # shellcheck disable=SC2034 # read by callers
+  state_json="$(jq -c '.' "$file")"
+}
+
+# Exits 4 if $state_json is non-empty and the current revision is already published or pending.
+require_unpublished() {
+  [ -n "${state_json:-}" ] || return 0
+  local is_pub rev_url
+  is_pub="$(printf '%s' "$state_json" | jq -r 'if .current.published == true or .current.review_url != null then "1" else "0" end')"
+  if [ "$is_pub" = 1 ]; then
+    rev_url="$(printf '%s' "$state_json" | jq -r '.current.review_url // ""')"
+    die 4 "review already published: $rev_url"
+  fi
+}
+
+# Atomically writes JSON ($2) to state.json ($1) via mktemp + mv.
+write_state_atomic() {
+  local file="$1" content="$2" tmp
+  tmp="$(mktemp "${file}.XXXXXX")" || die 1 "cannot create temporary file for state.json"
+  if ! printf '%s\n' "$content" | jq '.' > "$tmp"; then
+    rm -f "$tmp"
+    die 1 "cannot write state.json"
+  fi
+  mv -f "$tmp" "$file" || { rm -f "$tmp"; die 1 "cannot replace state.json"; }
+}

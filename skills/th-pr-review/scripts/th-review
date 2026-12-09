@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+src="${BASH_SOURCE[0]}"
+case "$src" in */*) ;; *) src="./$src" ;; esac
+while [ -L "$src" ]; do
+  dir="$(cd -P "${src%/*}" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+SCRIPT_DIR="$(cd -P "${src%/*}" && pwd)"
+# shellcheck source=lib.sh source-path=SCRIPTDIR
+. "$SCRIPT_DIR/lib.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: th-review draft [--base <branch>] [--json]
+       th-review publish [--pending] [--yes] [--json]
+       th-review [draft|publish] -h | --help
+
+Run from inside a PR worktree (pr-reviews/pr-<n>/code on branch review/pr-<n>).
+
+draft    Validate comments.md against the PR diff, warn on length limits, record state.json and save comments.draft.md. Offline.
+  --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
+  --json           Write one JSON object to stdout: {event, comments, draft, revision, warnings}.
+
+publish  Compare comments.md against comments.draft.md and publish one GitHub review (dry-run unless --yes).
+  --pending        Leave the review as a pending draft on GitHub (published without event).
+  --yes            Actually post the review to GitHub.
+  --json           Write one JSON object to stdout.
+USAGE
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  draft|publish) ;;
+  -h|--help) usage; exit 0 ;;
+  "") bad_usage "missing subcommand" ;;
+  *) bad_usage "unknown subcommand: $cmd" ;;
+esac
+
+for dep in git jq; do
+  command -v "$dep" >/dev/null || die 3 "missing dependency: $dep"
+done
+
+shift
+case "$cmd" in
+  draft)
+    # shellcheck source=draft.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/draft.sh"
+    review_draft "$@" ;;
+  publish)
+    # shellcheck source=publish.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/publish.sh"
+    review_publish "$@" ;;
+esac

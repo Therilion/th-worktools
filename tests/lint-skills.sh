@@ -13,13 +13,34 @@ for dir in "$ROOT"/skills/th-*/; do
   name="$(awk '/^---$/ { n++; next } n == 1 && /^name:/ { sub(/^name:[ ]*/, ""); print; exit }' "$file")"
   [ "$name" = "$folder" ] || err "$folder: name='$name' no coincide con la carpeta"
 
-  # Toda línea con scripts/ debe usar la ruta fija entre comillas dobles y sin ${…}
+  # Cada aparición de scripts/ debe usar la ruta fija de un skill th-* entre comillas dobles y sin ${…}
   # (Claude Code no auto-aprueba comandos con llaves de variable).
-  fixed="\"\$HOME/.local/share/th-worktools/skills/$folder/scripts/"
-  if grep -F 'scripts/' "$file" | grep -v -F "$fixed" >/dev/null \
-    || grep -F 'scripts/' "$file" | grep -F "\${" >/dev/null; then
-    err "$folder: ruta scripts/ sin la forma fija \"\$HOME/.local/share/th-worktools/skills/$folder/scripts/…\" (sin \${…})"
-  fi
+  while IFS= read -r item; do
+    if [ "$item" = "BAD" ]; then
+      err "$folder: ruta scripts/ sin la forma fija \"\$HOME/.local/share/th-worktools/skills/<skill>/scripts/…\" (sin \${…})"
+    else
+      [ -f "$ROOT/skills/$item" ] || err "$folder: ruta scripts/ referencia script inexistente '$item'"
+    fi
+  done < <(LC_ALL=C awk '
+    index($0, "scripts/") {
+      if (index($0, "${") && !bad++) print "BAD"
+      s = $0
+      while ((idx = index(s, "scripts/")) > 0) {
+        prefix = substr(s, 1, idx - 1)
+        if (match(prefix, /"\$HOME\/\.local\/share\/th-worktools\/skills\/th-[a-z-]+\/$/)) {
+          m = substr(prefix, RSTART)
+          sub(/^.*\/skills\//, "", m)
+          rest = substr(s, idx + 8)
+          match(rest, /^[A-Za-z0-9._-]*/)
+          m = m "scripts/" substr(rest, 1, RLENGTH)
+          if (!seen[m]++) print m
+        } else if (!bad++) {
+          print "BAD"
+        }
+        s = substr(s, idx + 8)
+      }
+    }
+  ' "$file")
 done
 
 exit "$status"
