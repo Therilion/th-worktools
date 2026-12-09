@@ -2,7 +2,7 @@
 
 Kit personal de skills y scripts para agentes de código, compatible con **Claude Code** y **Antigravity CLI**. Sigue el estándar Agent Skills (`SKILL.md`) y funciona en macOS y Linux.
 
-> **Estado:** v0.1 (`th-worktree`) y v0.2 (`th-repo-context`) completas; v0.3 (`th-pr-review`) en curso con el flujo básico de revisión y publicación (`draft` y `publish`). `install.sh` instala el kit y `verify.sh` comprueba la instalación.
+> **Estado:** v0.1 (`th-worktree`) y v0.2 (`th-repo-context`) completas; v0.3 (`th-pr-review`) en curso con el flujo básico de revisión, tests resumidos y publicación (`draft`, `test` y `publish`). `install.sh` instala el kit y `verify.sh` comprueba la instalación.
 
 ## Principios
 
@@ -13,7 +13,7 @@ Kit personal de skills y scripts para agentes de código, compatible con **Claud
 
 ## Instalación en tres pasos
 
-1. Instala las dependencias de [Requisitos](#requisitos): `git`, `jq` y bash 3.2 o superior; `gh` solo si usas `pr`, `list --remote`, `close --remote` o `th-review publish`.
+1. Instala las dependencias de [Requisitos](#requisitos): `git`, `jq` y bash 3.2 o superior; `gh` solo si usas `pr`, `list --remote`, `close --remote`, `th-review publish` o `th-review test`.
 2. Clona el repo y ejecuta `install.sh` desde la raíz del clon:
 
    ```sh
@@ -64,7 +64,7 @@ Versiones probadas en macOS (Darwin 25); CI corre en macOS y Ubuntu. Instálalas
 | Requerida                                    | `git`       | 2.50.1                  |
 | Requerida                                    | `jq`        | 1.7.1                   |
 | Requerida                                    | bash        | 3.2.57 (3.2 o superior) |
-| Para `pr`, `list --remote`, `close --remote`, `th-review publish` | `gh`        | 2.103.3                 |
+| Para `pr`, `list --remote`, `close --remote`, `th-review publish`, `th-review test` | `gh`        | 2.103.3                 |
 | Opcional (indexa los worktrees nuevos)       | `codegraph` | 1.6.2                   |
 
 Agentes (al menos uno): Claude Code 2.1.311 y Antigravity CLI (`agy`) 1.5.3.
@@ -150,8 +150,9 @@ Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.
 | --- | --- | --- |
 | `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) | disponible |
 | `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) | disponible |
+| `test [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks), guardando la salida en `tests.log` y devolviendo un resumen corto (opcional `deps-prefix` en `review.conf`) | disponible |
 
-Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish` es dry-run por defecto (`--yes` para enviar) y `state.json` evita publicar dos veces la misma revisión. Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
+Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish` y `test` son dry-run por defecto (`--yes` para ejecutar) y `state.json` evita publicar dos veces la misma revisión. Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
 
 La referencia completa (formato de `comments.md`, `state.json`, salida `--json` y códigos de salida) está en [`docs/th-pr-review.md`](docs/th-pr-review.md).
 
