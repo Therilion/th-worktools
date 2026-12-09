@@ -1,0 +1,80 @@
+# Plantillas
+
+## `report.md`
+
+Informe local para el usuario (`../report.md`, junto a `code/`). No se publica en GitHub y su formato es libre.
+
+```markdown
+# Revisión PR #<n>: <título>
+
+- **Repo:** <owner/repo> · **Rama:** `<head>` → `<base>` · **Head:** `<sha corto>` · **Base:** `<sha corto>`
+- **Revisión:** #<K> · **Fecha:** <AAAA-MM-DD>
+- **Ticket:** <clave del PR | «sin clave»>
+- **Documentación consultada:** <rutas de th-ctx | «sin documentación relacionada»>
+
+## Veredicto
+<2 a 4 líneas: qué hace el PR, estado general y el event sugerido (APPROVE / REQUEST_CHANGES / COMMENT).>
+
+## Pruebas realizadas
+| Prueba | Comando | Resultado |
+|---|---|---|
+| <nombre de la comprobación> | `<comando>` | <resultado> |
+
+## Hallazgos
+### Críticos / mayores
+- **[archivo:línea]** <descripción y por qué importa>
+
+### Medios
+- **[archivo:línea]** <descripción y por qué importa>
+
+### Menores / nitpicks / dudas
+- …
+
+## Cumplimiento de especificación
+<Punto por punto contra la documentación consultada (o contra el comportamiento actual de la base): cumple / no cumple / no cubierto.>
+
+## Convenciones
+<Qué se respeta y qué no, con referencia al código existente que sirve de patrón.>
+
+## Efectividad de los tests
+<Qué cubren, qué no, tests que repiten la implementación o mocks que ocultan la lógica.>
+```
+
+---
+
+## `comments.md`
+
+Archivo que edita el usuario y publica `th-review publish` (`../comments.md`, junto a `code/`). `th-review draft` valida su estructura y las líneas contra el diff.
+
+`````markdown
+---
+event: REQUEST_CHANGES   # APPROVE | REQUEST_CHANGES | COMMENT
+---
+
+## Inline
+
+### src/auth.ts:42
+
+Este `if` deja pasar tokens vencidos.
+
+```suggestion
+if (token.expiresAt <= now) return false;
+```
+
+### src/auth.ts:50-58
+
+Comentario sobre un rango de líneas.
+
+## Summary
+
+Cuerpo de la review: resumen breve y hallazgos menores, nitpicks o dudas.
+`````
+
+Reglas del formato (`th-review draft` y `th-review publish`):
+
+- **Front-matter:** entre dos `---` al inicio del archivo, con una única clave `event` (`COMMENT`, `APPROVE` o `REQUEST_CHANGES`). Lo que va tras `#` es un comentario. Cualquier otra clave es un error.
+- **`## Inline` (opcional):** cada `### <ruta>:<línea>` o `### <ruta>:<inicio>-<fin>` abre un comentario sobre el lado nuevo del diff (`RIGHT`), tomando el último `:` para separar la línea. El cuerpo llega hasta el siguiente `###` o `##` y no puede quedar vacío. Tanto la línea como el rango completo deben caer dentro de un mismo hunk del diff `merge-base(<base>, HEAD)..HEAD`.
+- **`## Summary`:** cuerpo de la review que se publica arriba de los comentarios. Obligatorio cuando `event` es `COMMENT` o `REQUEST_CHANGES`.
+- **Bloques de código:** un `##` o `###` dentro de bloques con ```` ``` ```` (incluido ```` ```suggestion ````) forma parte del cuerpo del comentario y no abre otra sección ni otro comentario.
+- **Encabezados inválidos:** cualquier otro `##`, o un `###` fuera de `## Inline`, es un error.
+- **Límites de longitud (avisan sin bloquear):** hasta 80 palabras por comentario en línea y hasta 350 palabras en `## Summary`.

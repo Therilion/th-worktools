@@ -2,7 +2,7 @@
 
 Kit personal de skills y scripts para agentes de código, compatible con **Claude Code** y **Antigravity CLI**. Sigue el estándar Agent Skills (`SKILL.md`) y funciona en macOS y Linux.
 
-> **Estado:** v0.1 completa. `th-worktree` funciona con `new`, `checkout`, `pr`, `list` y `close` desde Claude Code, Antigravity CLI y la terminal; `install.sh` instala el kit y `verify.sh` comprueba la instalación. Probado en uso real en macOS.
+> **Estado:** v0.1 (`th-worktree`) y v0.2 (`th-repo-context`) completas; v0.3 (`th-pr-review`) en curso con el flujo básico de revisión y publicación (`draft` y `publish`). `install.sh` instala el kit y `verify.sh` comprueba la instalación.
 
 ## Principios
 
@@ -13,7 +13,7 @@ Kit personal de skills y scripts para agentes de código, compatible con **Claud
 
 ## Instalación en tres pasos
 
-1. Instala las dependencias de [Requisitos](#requisitos): `git`, `jq` y bash 3.2 o superior; `gh` solo si usas `pr`, `list --remote` o `close --remote`.
+1. Instala las dependencias de [Requisitos](#requisitos): `git`, `jq` y bash 3.2 o superior; `gh` solo si usas `pr`, `list --remote`, `close --remote` o `th-review publish`.
 2. Clona el repo y ejecuta `install.sh` desde la raíz del clon:
 
    ```sh
@@ -64,7 +64,7 @@ Versiones probadas en macOS (Darwin 25); CI corre en macOS y Ubuntu. Instálalas
 | Requerida                                    | `git`       | 2.50.1                  |
 | Requerida                                    | `jq`        | 1.7.1                   |
 | Requerida                                    | bash        | 3.2.57 (3.2 o superior) |
-| Para `pr`, `list --remote`, `close --remote` | `gh`        | 2.103.3                 |
+| Para `pr`, `list --remote`, `close --remote`, `th-review publish` | `gh`        | 2.103.3                 |
 | Opcional (indexa los worktrees nuevos)       | `codegraph` | 1.6.2                   |
 
 Agentes (al menos uno): Claude Code 2.1.311 y Antigravity CLI (`agy`) 1.5.3.
@@ -128,7 +128,7 @@ Hoy funciona desde Claude Code y Antigravity CLI (`/th-worktree new feature/logi
 
 La referencia completa (subcomandos, red, códigos de salida y `--json`) está en [`docs/th-worktree.md`](docs/th-worktree.md).
 
-## v0.2: `th-repo-context` (en curso)
+## v0.2: `th-repo-context`
 
 Genera al vuelo un índice de la documentación Markdown del repo (`*.md` y `*.mdx`, incluida la `.wiki` enlazada por `th-worktree`) con título, resumen, líneas y tamaño aproximado en tokens, para que el agente abra solo lo relevante al empezar una tarea.
 
@@ -142,6 +142,19 @@ Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, pod
 
 La referencia completa (extracción, salida `--json` y códigos de salida) está en [`docs/th-repo-context.md`](docs/th-repo-context.md).
 
+## v0.3: `th-pr-review` (en curso)
+
+Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.md`) y una review editable con comentarios en línea (`comments.md`), valida que las líneas pertenezcan al diff y publica una sola review en GitHub tras revisar tus ediciones.
+
+| Subcomando | Qué hace | Estado |
+| --- | --- | --- |
+| `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) | disponible |
+| `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) | disponible |
+
+Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish` es dry-run por defecto (`--yes` para enviar) y `state.json` evita publicar dos veces la misma revisión. Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
+
+La referencia completa (formato de `comments.md`, `state.json`, salida `--json` y códigos de salida) está en [`docs/th-pr-review.md`](docs/th-pr-review.md).
+
 ## Hoja de ruta
 
 | Versión | Contenido                                                                 |
@@ -151,8 +164,8 @@ La referencia completa (extracción, salida `--json` y códigos de salida) está
 | v0.3    | `th-pr-review`: revisión de PRs con mutation testing limitado al diff     |
 | v0.4    | `th-integration-context`: contexto compartido entre repos                 |
 
-Cada versión de la tabla es una línea de releases: la v0.2 empieza en `v0.2.0` (fijada con `Release-As`, ver [Versiones](#versiones)). Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como `v0.1.x`.
+Cada versión de la tabla es una línea de releases: la v0.3 empieza en `v0.3.0` (fijada con `Release-As`, ver [Versiones](#versiones)). Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como `v0.2.x`.
 
-El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md) y, para la v0.2, en [`docs/plan-v0.2.md`](docs/plan-v0.2.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de la versión en curso están en [`docs/ideas.md`](docs/ideas.md).
+El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md), [`docs/plan-v0.2.md`](docs/plan-v0.2.md) y, para la v0.3, en [`docs/plan-v0.3.md`](docs/plan-v0.3.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de la versión en curso están en [`docs/ideas.md`](docs/ideas.md).
 
 Las ramas de cada historia se integran en `main` con un merge commit hasta la historia 5; a partir de la historia 6 se integran con squash.

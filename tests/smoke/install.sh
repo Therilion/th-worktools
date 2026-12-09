@@ -154,3 +154,14 @@ run_install "$BOTH" --link-here --yes
 [ -x "$HOME/.local/bin/th-ctx" ] || fail "$name: th-ctx no resuelve a un ejecutable"
 [ -f "$HOME/.claude/skills/th-repo-context/SKILL.md" ] || fail "$name: el skill de Claude no tiene SKILL.md"
 pass "$name"
+
+name="--link-here --yes enlaza el skill th-pr-review en Claude y agy y th-review en ~/.local/bin, todo a través de la ruta fija"
+reset_home
+run_install "$BOTH" --link-here --yes
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
+[ "$(readlink "$HOME/.claude/skills/th-pr-review")" = "$KIT/skills/th-pr-review" ] || fail "$name: skill de Claude mal enlazado"
+[ "$(readlink "$HOME/.gemini/config/skills/th-pr-review")" = "$KIT/skills/th-pr-review" ] || fail "$name: skill de agy mal enlazado"
+[ "$(readlink "$HOME/.local/bin/th-review")" = "$KIT/skills/th-pr-review/scripts/th-review" ] || fail "$name: th-review mal enlazado"
+[ -x "$HOME/.local/bin/th-review" ] || fail "$name: th-review no resuelve a un ejecutable"
+[ -f "$HOME/.claude/skills/th-pr-review/SKILL.md" ] || fail "$name: el skill de Claude no tiene SKILL.md"
+pass "$name"

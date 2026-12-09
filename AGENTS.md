@@ -1,8 +1,8 @@
 # th-worktools — agent instructions
 
-Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antigravity CLI. v0.1 shipped the `th-worktree` skill plus `install.sh`, `verify.sh` and CI. Current version: v0.2 (in progress), with the `th-repo-context` skill.
+Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antigravity CLI. v0.1 shipped the `th-worktree` skill plus `install.sh`, `verify.sh` and CI, and v0.2 shipped `th-repo-context`. Current version: v0.3 (in progress), with the `th-pr-review` skill.
 
-- Before changing anything, read `docs/plan-v0.1.md` (principles and conventions for every skill) and `docs/plan-v0.2.md` (`th-repo-context`). The decisions live there; don't reopen them without asking. Bare `§n` references below are to `plan-v0.1.md`.
+- Before changing anything, read `docs/plan-v0.1.md` (principles and conventions for every skill), `docs/plan-v0.2.md` (`th-repo-context`) and `docs/plan-v0.3.md` (`th-pr-review`). The decisions live there; don't reopen them without asking. Bare `§n` references below are to `plan-v0.1.md`.
 
 ## Stack
 
@@ -17,7 +17,7 @@ Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antig
 - Never add real work data (organizations, repos, paths, tickets). The repo is public; `examples/config/` holds only fictitious values.
 - Nothing is written to the repos where the kit is used: everything lives in the kit, in `~/.config/th-worktools/` or in `~/.worktrees/`.
 - Scripts: `set -euo pipefail`, no interactive prompts, dry-run by default and `--yes` to execute. Messages go to stderr; `--json` writes a single object to stdout. Exceptions: `--help` output and, without `--json`, the `list` and `th-ctx index` rows go to stdout. Exit codes per §5 of the plan.
-- Network access is opt-in: subcommands stay offline (no `git fetch` or `ls-remote`, no `gh`) unless a flag like `--remote` asks for it. Exception: `new` and `pr` always read origin, since `new` creates the branch from `origin/<base>` and `pr` fetches the PR head and its base. Besides git's own fetch bookkeeping (`FETCH_HEAD`), the only refs written outside the kit are the `refs/remotes/origin/<branch>` that those fetches update; never touch `origin/HEAD`. Installing dependencies (`pnpm`/`npm`) in `new`, `checkout` and `pr` also uses the network, so `checkout` without `--remote` is not fully offline.
+- Network access is opt-in: subcommands stay offline (no `git fetch` or `ls-remote`, no `gh`) unless a flag like `--remote` asks for it. Exception: `new` and `pr` always read origin, since `new` creates the branch from `origin/<base>` and `pr` fetches the PR head and its base. Besides git's own fetch bookkeeping (`FETCH_HEAD`), the only refs written outside the kit are the `refs/remotes/origin/<branch>` that those fetches update; never touch `origin/HEAD`. Installing dependencies (`pnpm`/`npm`) in `new`, `checkout` and `pr` also uses the network, so `checkout` without `--remote` is not fully offline. Similarly, `th-review publish` also reads the PR with `gh` (including in dry-run) to check its head and state.
 - Never print the contents of `.env*` files or sensitive config; only file names. Config is parsed line by line, never with `source`.
 - Bash 3.2 trap: never put `case … esac` inside `$( … )` (3.2 mis-parses the `)` of the patterns); move it to a function.
 - Script paths in `SKILL.md`: always the fixed form `"$HOME/.local/share/th-worktools/skills/<skill>/scripts/…"`, never bare relative paths and never `${…}` (Claude Code always asks permission for commands with braces). `tests/lint-skills.sh` enforces it.
