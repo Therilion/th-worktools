@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.3](https://github.com/Therilion/th-worktools/compare/v0.2.2...v0.2.3) (2026-12-10)
+
+
+### Features
+
+* **th-pr-review:** add th-review draft and publish ([#48](https://github.com/Therilion/th-worktools/issues/48)) ([5409b1e](https://github.com/Therilion/th-worktools/commit/5409b1e4c80435f49e41c35275aaca3f30162633))
+* **th-pr-review:** add th-review mutate and restore ([#51](https://github.com/Therilion/th-worktools/issues/51)) ([06d1917](https://github.com/Therilion/th-worktools/commit/06d191797c8bacc46c9bec18bb0a72ce276d2bc8))
+* **th-pr-review:** add th-review test with summarized results ([#50](https://github.com/Therilion/th-worktools/issues/50)) ([0651a30](https://github.com/Therilion/th-worktools/commit/0651a306e125a265accfdcf2fbbd6585910567a3))
+
 ## [0.2.2](https://github.com/Therilion/th-worktools/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 
