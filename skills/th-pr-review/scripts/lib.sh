@@ -411,3 +411,41 @@ write_state_atomic() {
   fi
   mv -f "$tmp" "$file" || { rm -f "$tmp"; die 1 "cannot replace state.json"; }
 }
+
+# Runs gh ($@), capturing stdout into $gh_out. Exits 4 with gh's stderr (or fallback $1) on failure.
+run_gh_capture() {
+  local fallback="$1" err_file rc=0 err_msg=""
+  shift
+  err_file="$(mktemp "${TMPDIR:-/tmp}/th-gh.XXXXXX")" || die 1 "cannot create temporary file"
+  gh_out="$("$@" 2>"$err_file")" || rc=$?
+  if [ -s "$err_file" ]; then
+    err_msg="$(cat "$err_file")"
+  fi
+  rm -f "$err_file"
+  if [ "$rc" != 0 ]; then
+    local api_msg=""
+    if [ -n "$gh_out" ]; then
+      api_msg="$(printf '%s' "$gh_out" | jq -r '
+        if type == "object" then
+          [
+            (.message // empty | select(type == "string" and length > 0)),
+            ((.errors // []) | if type == "array" then .[] else empty end | if type == "string" then . elif type == "object" then (.message // empty) else empty end | select(type == "string" and length > 0))
+          ] | join(": ")
+        else empty end
+      ' 2>/dev/null || true)"
+    fi
+    if [ -n "$err_msg" ] && [ -n "$api_msg" ]; then
+      die 4 "$err_msg: $api_msg"
+    fi
+    if [ -n "$err_msg" ]; then
+      die 4 "$err_msg"
+    fi
+    if [ -n "$api_msg" ]; then
+      die 4 "$api_msg"
+    fi
+    if [ -n "$gh_out" ]; then
+      die 4 "$gh_out"
+    fi
+    die 4 "$fallback"
+  fi
+}
