@@ -276,34 +276,41 @@ parse_comments_md() {
   '
 }
 
+# Prints 'path\tstart\tend' per new-side hunk (count > 0) of merge-base($1, HEAD)..HEAD with -U$2.
+# Exits 4 if merge-base fails, 1 if git diff fails.
+diff_new_hunks() {
+  local base_ref="$1" context_lines="$2" mb
+  mb="$(git -C "$pr_code_dir" merge-base "$base_ref" HEAD 2>/dev/null)" || die 4 "no merge base between $base_ref and HEAD"
+  git -C "$pr_code_dir" -c core.quotePath=false diff "-U${context_lines}" --inter-hunk-context=0 --diff-algorithm=default --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ "$mb" HEAD \
+    | LC_ALL=C awk '
+      /^diff --git / { in_hdr = 1; cur = ""; expect_plus = 0; next }
+      in_hdr && /^--- / { expect_plus = 1; next }
+      expect_plus && /^\+\+\+ b\// { cur = substr($0, 7); sub(/\t$/, "", cur); expect_plus = 0; in_hdr = 0; next }
+      expect_plus && /^\+\+\+ \/dev\/null/ { cur = ""; expect_plus = 0; in_hdr = 0; next }
+      { expect_plus = 0 }
+      /^@@ / && cur != "" {
+        in_hdr = 0
+        s = $0
+        sub(/^@@ [^+]+\+/, "", s)
+        sub(/ @@.*/, "", s)
+        if (index(s, ",") > 0) {
+          split(s, a, ",")
+          st = a[1] + 0
+          cnt = a[2] + 0
+        } else {
+          st = s + 0
+          cnt = 1
+        }
+        if (cnt > 0) printf "%s\t%d\t%d\n", cur, st, st + cnt - 1
+      }
+    ' || die 1 "git diff failed"
+}
+
 # Validates all inline comments in parsed JSON ($2) against the new-side hunks of merge-base($1, HEAD)..HEAD.
 # Exits 4 with '<path>:<line> is outside the diff; move it to the summary' on any out-of-diff line or range.
 validate_diff_lines() {
-  local base_ref="$1" parsed="$2" mb diff_out hunks entry path line start_line label ok
-  mb="$(git -C "$pr_code_dir" merge-base "$base_ref" HEAD 2>/dev/null)" || die 4 "no merge base between $base_ref and HEAD"
-  diff_out="$(git -C "$pr_code_dir" -c core.quotePath=false diff -U3 --inter-hunk-context=0 --diff-algorithm=default --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ "$mb" HEAD)" || die 1 "git diff failed"
-  hunks="$(printf '%s\n' "$diff_out" | LC_ALL=C awk '
-    /^diff --git / { in_hdr = 1; cur = ""; expect_plus = 0; next }
-    in_hdr && /^--- / { expect_plus = 1; next }
-    expect_plus && /^\+\+\+ b\// { cur = substr($0, 7); sub(/\t$/, "", cur); expect_plus = 0; in_hdr = 0; next }
-    expect_plus && /^\+\+\+ \/dev\/null/ { cur = ""; expect_plus = 0; in_hdr = 0; next }
-    { expect_plus = 0 }
-    /^@@ / && cur != "" {
-      in_hdr = 0
-      s = $0
-      sub(/^@@ [^+]+\+/, "", s)
-      sub(/ @@.*/, "", s)
-      if (index(s, ",") > 0) {
-        split(s, a, ",")
-        st = a[1] + 0
-        cnt = a[2] + 0
-      } else {
-        st = s + 0
-        cnt = 1
-      }
-      if (cnt > 0) printf "%s\t%d\t%d\n", cur, st, st + cnt - 1
-    }
-  ')"
+  local base_ref="$1" parsed="$2" hunks entry path line start_line label ok
+  hunks="$(diff_new_hunks "$base_ref" 3)" || exit $?
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     path="${entry%%$'\t'*}"
@@ -448,4 +455,136 @@ run_gh_capture() {
     fi
     die 4 "$fallback"
   fi
+}
+
+# Prints changed or untracked paths of $pr_code_dir, one per line, excluding untracked .codegraph/.
+# On renames/copies, prints only the new path. Exits 1 if git status fails.
+code_changed_paths() {
+  local raw rc=0
+  raw="$(git --no-optional-locks -C "$pr_code_dir" status --porcelain -z --untracked-files=normal | tr '\0' '\1')" || rc=$?
+  [ "$rc" = 0 ] || die 1 "git status failed"
+  [ -n "$raw" ] || return 0
+  printf '%s' "$raw" | LC_ALL=C awk '
+    BEGIN { RS = "\001"; skip = 0 }
+    {
+      if (skip) { skip = 0; next }
+      if ($0 == "") next
+      if ($0 == "?? .codegraph/") next
+      if (substr($0, 1, 2) ~ /[RC]/) skip = 1
+      print substr($0, 4)
+    }
+  '
+}
+
+# Exits 4 if $pr_code_dir has uncommitted or untracked changes (ignoring untracked .codegraph/).
+require_clean_code() {
+  local changed rc=0
+  changed="$(code_changed_paths)" || rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  [ -z "$changed" ] || die 4 "code/ has uncommitted changes; run th-review restore to list them (--yes undoes them)"
+}
+
+# Verifies via gh that PR $pr_num in $repo is not from a fork (exits 4 on fork or gh failure).
+require_same_repo_pr() {
+  local gh_out="" is_cross
+  run_gh_capture "gh pr view failed" gh pr view "$pr_num" --repo "$repo" --json isCrossRepository
+  printf '%s' "$gh_out" | jq -e 'type == "object" and (.isCrossRepository | type == "boolean")' >/dev/null 2>&1 || die 4 "unexpected output from gh pr view"
+  is_cross="$(printf '%s' "$gh_out" | jq -r '.isCrossRepository')"
+  [ "$is_cross" != "true" ] || die 4 "refusing to run code from a fork"
+}
+
+# Sets $pm and $sub (the install command) from the lockfile in worktree $1; $pm stays empty if there is none.
+detect_pm() {
+  pm=""
+  if [ -f "$1/pnpm-lock.yaml" ]; then
+    pm=pnpm
+    # shellcheck disable=SC2034 # read by callers
+    sub=(install --frozen-lockfile)
+  elif [ -f "$1/package-lock.json" ]; then
+    pm=npm
+    # shellcheck disable=SC2034 # read by callers
+    sub=(ci)
+  fi
+}
+
+# Reads optional review.conf, validating every line and setting $deps_prefix when an entry matches $repo's owner.
+read_review_conf() {
+  local conf="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/review.conf"
+  local line action owner cmd extra owner_lc repo_owner_lc n=0 i
+  local seen_owners=() seen_lines=()
+  deps_prefix=""
+  { [ -e "$conf" ] || [ -L "$conf" ]; } || return 0
+  { [ -f "$conf" ] && [ -r "$conf" ]; } || die 4 "cannot read $conf"
+  repo_owner_lc="$(printf '%s' "${repo%/*}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    action="" owner="" cmd="" extra=""
+    read -r action owner cmd extra <<<"$line" || true
+    case "$action" in
+      ""|"#"*) continue ;;
+      deps-prefix) ;;
+      *) die 4 "$conf:$n: unknown action '$action' (only 'deps-prefix' is supported)" ;;
+    esac
+    { [ -n "$owner" ] && [ -n "$cmd" ] && [ -z "$extra" ]; } || die 4 "$conf:$n: expected 'deps-prefix <owner> <command>'"
+    case "$cmd" in
+      */*) die 4 "$conf:$n: deps-prefix must be a command name in PATH, without '/': $cmd" ;;
+    esac
+    owner_lc="$(printf '%s' "$owner" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+    for ((i = 0; i < ${#seen_owners[@]}; i++)); do
+      if [ "${seen_owners[$i]}" = "$owner_lc" ]; then
+        die 4 "$conf:$n: duplicate deps-prefix for $owner (line ${seen_lines[$i]})"
+      fi
+    done
+    seen_owners+=("$owner_lc")
+    seen_lines+=("$n")
+    if [ "$owner_lc" = "$repo_owner_lc" ]; then
+      # shellcheck disable=SC2034 # read by callers
+      deps_prefix="$cmd"
+    fi
+  done < "$conf"
+}
+
+# Checks that $pm is in PATH (exit 3) and resolves $deps_prefix via type -P (exit 3). Sets $prefix_bin.
+require_runner_deps() {
+  command -v "$pm" >/dev/null || die 3 "missing dependency: $pm"
+  # shellcheck disable=SC2034 # read by callers
+  prefix_bin=""
+  if [ -n "${deps_prefix:-}" ]; then
+    prefix_bin="$(type -P "$deps_prefix" || true)"
+    case "$prefix_bin" in
+      /*) ;;
+      *) die 3 "deps-prefix $deps_prefix is not an executable in PATH (shell functions and aliases do not count)" ;;
+    esac
+  fi
+}
+
+# Truncates log $1, installs dependencies in $pr_code_dir with optional $prefix_bin, and sets $install_bytes.
+# On failure, prints the last 20 log lines to stderr and exits 1.
+install_deps() {
+  local log_file="$1" install_cmd install_rc=0
+  install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
+  { : > "$log_file"; } 2>/dev/null || die 1 "cannot write $log_file"
+  echo "th-review: installing dependencies ($install_cmd)" >&2
+  (cd "$pr_code_dir" && ${prefix_bin:+"$prefix_bin"} "$pm" "${sub[@]}" >> "$log_file" 2>&1 </dev/null) || install_rc=$?
+  if [ "$install_rc" -ne 0 ]; then
+    tail -n 20 "$log_file" >&2 || true
+    die 1 "$pm install failed (exit $install_rc); see $log_file"
+  fi
+  # shellcheck disable=SC2034 # read by callers
+  install_bytes="$(wc -c < "$log_file" | tr -d '[:space:]')"
+}
+
+# Warns on stderr if $pr_code_dir has changed/untracked files left behind by <what> ($1).
+warn_new_files() {
+  local what="$1" changed p list="" rc=0
+  changed="$(code_changed_paths)" || rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  [ -n "$changed" ] || return 0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    list="${list:+$list, }$p"
+  done <<<"$changed"
+  [ -z "$list" ] || echo "th-review: warning: $what left new files in code/: $list" >&2
 }

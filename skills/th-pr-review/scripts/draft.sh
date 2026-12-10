@@ -17,6 +17,7 @@ review_draft() {
   done
 
   resolve_pr_worktree
+  require_clean_code
   local comments_file="$pr_dir/comments.md"
   local draft_file="$pr_dir/comments.draft.md"
   local state_file="$pr_dir/state.json"

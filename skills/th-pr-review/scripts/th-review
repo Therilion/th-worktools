@@ -17,7 +17,9 @@ usage() {
 Usage: th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
        th-review test [--base <branch>] [--script <name>] [--yes] [--json]
-       th-review [draft|publish|test] -h | --help
+       th-review mutate [--base <branch>] [--yes] [--json]
+       th-review restore [--yes] [--json]
+       th-review [draft|publish|test|mutate|restore] -h | --help
 
 Run from inside a PR worktree (pr-reviews/pr-<n>/code on branch review/pr-<n>).
 
@@ -34,13 +36,22 @@ test     Install dependencies and run tests for a same-repo PR, returning a shor
   --base <branch>  Base branch for nx affected (default: local refs/remotes/origin/HEAD).
   --script <name>  Run package.json script <name> instead of nx affected / test.
   --yes            Actually install dependencies and run the tests.
-  --json           Write one JSON object to stdout: {exit, seconds, log, failures} (or dry-run plan).
+  --json           Write one JSON object to stdout: {exit, seconds, log, mutated, failures} (or dry-run plan).
+
+mutate   Run Stryker mutation testing on JS/TS diff lines for a same-repo PR (dry-run unless --yes).
+  --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
+  --yes            Actually install dependencies and run Stryker.
+  --json           Write one JSON object to stdout: {score, killed, survived, no_coverage, timeout, mutated, survivors} (or dry-run plan).
+
+restore  Reset code/ to the PR commit and clean untracked files, keeping ignored files (dry-run unless --yes).
+  --yes            Actually reset and clean code/.
+  --json           Write one JSON object to stdout: {restored}.
 USAGE
 }
 
 cmd="${1:-}"
 case "$cmd" in
-  draft|publish|test) ;;
+  draft|publish|test|mutate|restore) ;;
   -h|--help) usage; exit 0 ;;
   "") bad_usage "missing subcommand" ;;
   *) bad_usage "unknown subcommand: $cmd" ;;
@@ -64,4 +75,12 @@ case "$cmd" in
     # shellcheck source=test.sh source-path=SCRIPTDIR
     . "$SCRIPT_DIR/test.sh"
     review_test "$@" ;;
+  mutate)
+    # shellcheck source=mutate.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/mutate.sh"
+    review_mutate "$@" ;;
+  restore)
+    # shellcheck source=restore.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/restore.sh"
+    review_restore "$@" ;;
 esac

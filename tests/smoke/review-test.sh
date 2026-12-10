@@ -44,7 +44,16 @@ case "${1:-}" in
       chmod +x "$PWD/node_modules/.bin/nx"
     fi
     ;;
-  test|exec|run) phase=test ;;
+  test|exec|run)
+    phase=test
+    if [ -f "$TMP/pm.test.touch" ]; then
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "$f" in */*) mkdir -p "$PWD/${f%/*}" ;; esac
+        : > "$PWD/$f"
+      done < "$TMP/pm.test.touch"
+    fi
+    ;;
   *) echo "unexpected $tool args: $*" >&2; exit 99 ;;
 esac
 printf 'NX_NO_CLOUD=%s NX_DAEMON=%s\n' "${NX_NO_CLOUD:-}" "${NX_DAEMON:-}" >> "$TMP/pm.envs"
@@ -96,11 +105,16 @@ setup_pr_worktree() {
   PR_CODE="$wt_code"
 }
 
+commit_fixtures() {
+  git -C "$PR_CODE" add -A
+  git -C "$PR_CODE" commit -q -m "fixture"
+}
+
 reset_fakes() {
   rm -f "$TMP/gh.calls" "$TMP/gh.pr_view.err" "$TMP/gh.pr_view.json" \
     "$TMP/pm.calls" "$TMP/pm.pwds" "$TMP/pm.envs" "$TMP/prefix.calls" \
     "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" "$TMP/pm.install.nx" \
-    "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" \
+    "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" "$TMP/pm.test.touch" \
     "$HOME/.config/th-worktools/review.conf"
 }
 
@@ -185,6 +199,7 @@ reset_fakes
 setup_pr_worktree 4
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 
 run_review "$PR_CODE" test
@@ -207,7 +222,8 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
   and .install == "pnpm install --frozen-lockfile"
   and .test == "pnpm test"
   and .log == $log
-  and (keys | sort == ["dry_run","install","log","test"])
+  and .mutated == false
+  and (keys | sort == ["dry_run","install","log","mutated","test"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 [ ! -e "$PR_DIR/tests.log" ] || fail "$name (--json): creó tests.log"
 [ ! -e "$TMP/pm.calls" ] || fail "$name (--json): llamó a pm"
@@ -219,6 +235,7 @@ reset_fakes
 setup_pr_worktree 5
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf 'INSTALL_OUT_LINE\n' > "$TMP/pm.install.out"
 printf 'INSTALL_ERR_LINE\n' > "$TMP/pm.install.err"
@@ -235,8 +252,9 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
   .exit == 0
   and (.seconds | type == "number" and . >= 0 and floor == .)
   and .log == $log
+  and .mutated == false
   and .failures == ["Error: handled expected warning"]
-  and (keys | sort == ["exit","failures","log","seconds"])
+  and (keys | sort == ["exit","failures","log","mutated","seconds"])
 ' >/dev/null || fail "$name: JSON=[$out]"
 case "$err" in
   *INSTALL_OUT_LINE*|*INSTALL_ERR_LINE*|*PASS*|*TEST_ERR_LINE*|*"ok line"*)
@@ -263,6 +281,7 @@ reset_fakes
 setup_pr_worktree 6
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf '1\n' > "$TMP/pm.test.rc"
 {
@@ -311,6 +330,7 @@ reset_fakes
 setup_pr_worktree 7
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf 'OLD_STALE_LOG_LINE\n' > "$PR_DIR/tests.log"
 printf 'install step 1\n' > "$TMP/pm.install.out"
@@ -330,6 +350,7 @@ reset_fakes
 setup_pr_worktree 8
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf '2\n' > "$TMP/pm.install.rc"
 for i in $(seq 1 25); do printf 'inst line %d\n' "$i"; done > "$TMP/pm.install.out"
@@ -353,6 +374,7 @@ reset_fakes
 setup_pr_worktree 9
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 mkdir -p "$HOME/.config/th-worktools"
 printf '# comentario\n\ndeps-prefix ACME with-token\n' > "$HOME/.config/th-worktools/review.conf"
@@ -381,6 +403,7 @@ run_review "$PR_CODE" test --yes --json
 # package-lock.json -> npm ci con prefijo
 rm -f "$PR_CODE/pnpm-lock.yaml" "$TMP/prefix.calls" "$TMP/pm.calls"
 printf '{}\n' > "$PR_CODE/package-lock.json"
+commit_fixtures
 printf 'deps-prefix acme with-token\n' > "$HOME/.config/th-worktools/review.conf"
 run_review "$PR_CODE" test --json
 [ "$rc" = 0 ] || fail "$name (npm dry-run): exit=$rc: [$err]"
@@ -398,6 +421,7 @@ reset_fakes
 setup_pr_worktree 10
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 conf="$HOME/.config/th-worktools/review.conf"
 mkdir -p "$(dirname "$conf")"
@@ -489,6 +513,7 @@ reset_fakes
 setup_pr_worktree 13
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf '1\n' > "$TMP/pm.test.rc"
 { printf 'Error: '; head -c 1200000 /dev/zero | tr '\0' x; printf '\n'; } > "$TMP/pm.test.out"
@@ -511,6 +536,7 @@ reset_fakes
 setup_pr_worktree 14
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf '1\n' > "$TMP/pm.test.rc"
 printf 'x\0y\nFAIL src/a.test.ts\n' > "$TMP/pm.test.out"
@@ -530,6 +556,7 @@ reset_fakes
 setup_pr_worktree 15
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 
 # (a) install con Error:/FAIL, tests pasan sin marcas -> failures == []
@@ -555,6 +582,7 @@ reset_fakes
 setup_pr_worktree 16
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 mkdir -p "$PR_DIR/tests.log"
 
@@ -571,6 +599,7 @@ reset_fakes
 setup_pr_worktree 17
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 base17="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
 
@@ -592,6 +621,7 @@ reset_fakes
 setup_pr_worktree 18
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
 base18="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
@@ -609,6 +639,7 @@ expected_envs18="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_
 reset_fakes
 rm -rf "$PR_CODE/pnpm-lock.yaml" "$PR_CODE/node_modules"
 printf '{}\n' > "$PR_CODE/package-lock.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
 run_review "$PR_CODE" test --yes --json
@@ -634,6 +665,7 @@ dev_sha="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/develop)"
 
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 
 run_review "$PR_CODE" test --json
@@ -658,6 +690,7 @@ setup_pr_worktree 20
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
 printf '{"scripts":{"test":"vitest","test:cli":"vitest cli"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 
 run_review "$PR_CODE" test --script test:cli --json
@@ -715,6 +748,7 @@ reset_fakes
 setup_pr_worktree 21
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
 printf '1\n' > "$TMP/pm.test.rc"
@@ -734,6 +768,7 @@ reset_fakes
 setup_pr_worktree 22
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf 'install ok line\n' > "$TMP/pm.install.out"
 
@@ -754,6 +789,7 @@ reset_fakes
 setup_pr_worktree 23
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 printf '1\n' > "$TMP/pm.test.rc"
 {
@@ -777,4 +813,126 @@ expected_ansi='[
 ]'
 printf '%s' "$out" | jq -e --argjson exp "$expected_ansi" '.exit == 1 and .failures == $exp' >/dev/null || fail "$name: JSON=[$out]"
 grep -q "$(printf '\033')\[41m" "$PR_DIR/tests.log" || fail "$name: tests.log perdió los códigos ANSI"
+pass "$name"
+
+# 24. test sin cambios en code/: tests.log y mutated false (dry-run y --yes)
+name="test sin cambios en code/: tests.log y mutated false (dry-run y --yes)"
+reset_fakes
+setup_pr_worktree 24
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --json
+[ "$rc" = 0 ] || fail "$name (dry-run): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .dry_run == true and .mutated == false and .log == $log
+' >/dev/null || fail "$name (dry-run): JSON=[$out]"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (--yes): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 0 and .mutated == false and .log == $log
+' >/dev/null || fail "$name (--yes): JSON=[$out]"
+[ -f "$PR_DIR/tests.log" ] || fail "$name (--yes): falta tests.log"
+[ ! -e "$PR_DIR/tests.mutant.log" ] || fail "$name (--yes): creó tests.mutant.log"
+pass "$name"
+
+# 25. test con code/ cambiado: tests.mutant.log y mutated true en el dry-run
+name="test con code/ cambiado: tests.mutant.log y mutated true en el dry-run"
+reset_fakes
+setup_pr_worktree 25
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'mutated line\n' >> "$PR_CODE/app.txt"
+
+run_review "$PR_CODE" test
+[ "$rc" = 0 ] || fail "$name (texto): exit=$rc, esperado 0: [$err]"
+expected_dry25="$(printf '%s\n' \
+  "th-review: dry-run (pass --yes to run the PR's code)" \
+  "  install: pnpm install --frozen-lockfile" \
+  "  test:    pnpm test" \
+  "  log:     $PR_DIR/tests.mutant.log")"
+[ "$err" = "$expected_dry25" ] || fail "$name (texto): err=[$err] esperado=[$expected_dry25]"
+
+run_review "$PR_CODE" test --json
+[ "$rc" = 0 ] || fail "$name (--json): exit=$rc, esperado 0: [$err]"
+[ -z "$err" ] || fail "$name (--json): stderr no vacío: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.mutant.log" '
+  .dry_run == true and .mutated == true and .log == $log
+' >/dev/null || fail "$name (--json): JSON=[$out]"
+[ ! -e "$PR_DIR/tests.mutant.log" ] || fail "$name: creó tests.mutant.log en dry-run"
+[ ! -e "$PR_DIR/tests.log" ] || fail "$name: creó tests.log en dry-run"
+pass "$name"
+
+# 26. test con .codegraph/ sin seguimiento: cuenta como limpio
+name="test con .codegraph/ sin seguimiento: cuenta como limpio"
+reset_fakes
+setup_pr_worktree 26
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+mkdir -p "$PR_CODE/.codegraph"
+printf 'index data\n' > "$PR_CODE/.codegraph/codegraph.db"
+
+run_review "$PR_CODE" test --json
+[ "$rc" = 0 ] || fail "$name (dry-run): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .dry_run == true and .mutated == false and .log == $log
+' >/dev/null || fail "$name (dry-run): JSON=[$out]"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (--yes): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 0 and .mutated == false and .log == $log
+' >/dev/null || fail "$name (--yes): JSON=[$out]"
+case "$err" in
+  *"warning:"*|*"left new files"*) fail "$name: avisó por .codegraph/: [$err]" ;;
+esac
+pass "$name"
+
+# 27. test que deja archivos nuevos en code/: avisa con sus nombres
+name="test que deja archivos nuevos en code/: avisa con sus nombres"
+reset_fakes
+setup_pr_worktree 27
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'coverage/lcov.info\nextra.txt\n' > "$TMP/pm.test.touch"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 0 and .mutated == false and .log == $log
+' >/dev/null || fail "$name: JSON=[$out]"
+case "$err" in
+  *"th-review: warning: install or test left new files in code/: coverage/, extra.txt"*) ;;
+  *) fail "$name: faltó aviso con nombres: [$err]" ;;
+esac
+pass "$name"
+
+# 28. test que empieza con code/ cambiado: no avisa de archivos nuevos
+name="test que empieza con code/ cambiado: no avisa de archivos nuevos"
+reset_fakes
+setup_pr_worktree 28
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'mutated line\n' >> "$PR_CODE/app.txt"
+printf 'coverage/lcov.info\n' > "$TMP/pm.test.touch"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.mutant.log" '
+  .exit == 0 and .mutated == true and .log == $log
+' >/dev/null || fail "$name: JSON=[$out]"
+case "$err" in
+  *"warning:"*|*"left new files"*) fail "$name: avisó cuando empezó cambiado: [$err]" ;;
+esac
 pass "$name"

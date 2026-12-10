@@ -14,6 +14,7 @@ review_publish() {
   done
   command -v gh >/dev/null || die 3 "missing dependency: gh"
   resolve_pr_worktree
+  require_clean_code
 
   local state_file="$pr_dir/state.json"
   read_state "$state_file"
