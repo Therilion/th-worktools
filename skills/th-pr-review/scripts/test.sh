@@ -53,12 +53,19 @@ read_review_conf() {
 }
 
 # Emits failure marker lines (cap 50) and, when test_rc != 0, the last 20 lines of the test portion of $1 (from byte $2+1).
+# Prints the tests' part of log $2 (from byte $1) without ANSI codes (nx forces color on runners) or blank lines.
+test_output() {
+  local esc
+  esc="$(printf '\033')"
+  tail -c +"$1" "$2" | LC_ALL=C sed -e "s/$esc\[[0-9;?]*[A-Za-z]//g" -e '/^[[:space:]]*$/d'
+}
+
 emit_failures() {
   local log_file="$1" install_bytes="$2" test_rc="$3"
   local offset=$((install_bytes + 1))
-  tail -c +"$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' | head -n 50 || true
+  test_output "$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' | head -n 50 || true
   if [ "$test_rc" -ne 0 ]; then
-    tail -c +"$offset" "$log_file" | tail -n 20 || true
+    test_output "$offset" "$log_file" | tail -n 20 || true
   fi
 }
 

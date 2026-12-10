@@ -747,3 +747,34 @@ esac
 [ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
 [ "$(cat "$PR_DIR/tests.log")" = "install ok line" ] || fail "$name: tests.log=[$(cat "$PR_DIR/tests.log")]"
 pass "$name"
+
+# 23. failures sin códigos ANSI ni líneas vacías (vitest bajo nx fuerza el color); tests.log intacto
+name="failures quita códigos ANSI y líneas vacías, y tests.log conserva la salida original"
+reset_fakes
+setup_pr_worktree 23
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '1\n' > "$TMP/pm.test.rc"
+{
+  printf '\033[31m   \033[31m×\033[31m should resolve a client\033[39m\033[32m 2\033[2mms\033[22m\033[39m\n'
+  printf '\033[41m\033[1m FAIL \033[22m\033[49m src/a.spec.ts\n'
+  printf '\n   \n'
+  printf 'Failed tasks:\n'
+  printf '\n'
+  printf -- '- app:test\n'
+} > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+expected_ansi='[
+  "   × should resolve a client 2ms",
+  " FAIL  src/a.spec.ts",
+  "   × should resolve a client 2ms",
+  " FAIL  src/a.spec.ts",
+  "Failed tasks:",
+  "- app:test"
+]'
+printf '%s' "$out" | jq -e --argjson exp "$expected_ansi" '.exit == 1 and .failures == $exp' >/dev/null || fail "$name: JSON=[$out]"
+grep -q "$(printf '\033')\[41m" "$PR_DIR/tests.log" || fail "$name: tests.log perdió los códigos ANSI"
+pass "$name"

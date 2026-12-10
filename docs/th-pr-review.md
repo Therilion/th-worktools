@@ -241,7 +241,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
    - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`, y **sin** `NX_NO_CLOUD`/`NX_DAEMON`). Si la instalación falla, no se ejecutan los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
    - Si se eligió `nx affected` y tras instalar `node_modules/.bin/nx` no es ejecutable, no se ejecutan los tests y sale con `4` (`nx is not installed in this repo (node_modules/.bin/nx)`), evitando que `pnpm exec nx` caiga a un `nx` global fuera del lockfile.
    - Luego ejecuta el comando de test elegido (siempre **sin** `deps-prefix`, y con `NX_NO_CLOUD=true` y `NX_DAEMON=false` únicamente en este paso siempre que exista `nx.json`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`).
-   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0`, añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen no es un error del script: sale con `0` y lo refleja en `exit`.
+   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación), sin códigos ANSI de color ni líneas vacías (`tests.log` queda intacto): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0`, añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen no es un error del script: sale con `0` y lo refleja en `exit`.
 
 **Salida sin `--json`:**
 
@@ -291,7 +291,7 @@ Con `--yes`:
 | `log` | `string` | Ruta de `../tests.log` (en dry-run y con `--yes`). |
 | `exit` | `number` | Solo con `--yes`: código de salida del comando de tests. |
 | `seconds` | `number` | Solo con `--yes`: duración entera en segundos de la ejecución de los tests (sin la instalación). |
-| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
+| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
 
 #### Configuración: `review.conf`
 
