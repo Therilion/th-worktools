@@ -56,16 +56,34 @@ read_review_conf() {
 emit_failures() {
   local log_file="$1" install_bytes="$2" test_rc="$3"
   local offset=$((install_bytes + 1))
-  tail -c +"$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '×' -e '●' -e 'not ok' -e 'Error:' | head -n 50 || true
+  tail -c +"$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' | head -n 50 || true
   if [ "$test_rc" -ne 0 ]; then
     tail -c +"$offset" "$log_file" | tail -n 20 || true
   fi
 }
 
+# Returns 0 if $1/package.json defines a non-empty string .scripts[$2].
+has_pkg_script() {
+  local pkg="$1/package.json" name="$2"
+  [ -f "$pkg" ] && [ -r "$pkg" ] && jq -e --arg s "$name" \
+    'type == "object" and (.scripts | type == "object") and (.scripts[$s] | type == "string" and length > 0)' \
+    "$pkg" >/dev/null 2>&1
+}
+
 review_test() {
-  local yes=0 json=0
+  local base_arg="" script_arg="" yes=0 json=0
   while [ $# -gt 0 ]; do
     case "$1" in
+      --base)
+        { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--base requires a branch name"
+        case "$2" in -*) bad_usage "--base requires a branch name, got option: $2" ;; esac
+        base_arg="$2"
+        shift 2 ;;
+      --script)
+        { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--script requires a script name"
+        case "$2" in -*) bad_usage "invalid script name: $2" ;; esac
+        script_arg="$2"
+        shift 2 ;;
       --yes) yes=1; shift ;;
       --json) json=1; shift ;;
       *) bad_arg "$1" ;;
@@ -88,7 +106,31 @@ review_test() {
   detect_pm "$pr_code_dir"
   [ -n "$pm" ] || die 4 "no supported lockfile (pnpm-lock.yaml or package-lock.json)"
 
-  { [ -f "$pr_code_dir/package.json" ] && [ -r "$pr_code_dir/package.json" ] && jq -e 'type == "object" and (.scripts | type == "object") and (.scripts.test | type == "string" and length > 0)' "$pr_code_dir/package.json" >/dev/null 2>&1; } || die 4 "no test script in package.json"
+  # shellcheck disable=SC2034 # base and base_name are set by resolve_base
+  local base="" base_name="" base_sha=""
+  if [ -n "$base_arg" ]; then
+    resolve_base "$base_arg"
+  fi
+
+  local test_env=() test_args=() need_nx_bin=0
+  if [ -f "$pr_code_dir/nx.json" ]; then
+    test_env=(NX_NO_CLOUD=true NX_DAEMON=false)
+  fi
+  if [ -n "$script_arg" ]; then
+    has_pkg_script "$pr_code_dir" "$script_arg" || die 4 "no script '$script_arg' in package.json"
+    test_args=("$pm" run "$script_arg")
+  elif [ -f "$pr_code_dir/nx.json" ]; then
+    [ -n "$base_sha" ] || resolve_base ""
+    need_nx_bin=1
+    if [ "$pm" = pnpm ]; then
+      test_args=("$pm" exec nx affected -t test "--base=$base_sha" --head=HEAD)
+    else
+      test_args=("$pm" exec --no -- nx affected -t test "--base=$base_sha" --head=HEAD)
+    fi
+  else
+    has_pkg_script "$pr_code_dir" test || die 4 "no test script in package.json (pass --script <name>)"
+    test_args=("$pm" test)
+  fi
 
   command -v "$pm" >/dev/null || die 3 "missing dependency: $pm"
 
@@ -103,7 +145,12 @@ review_test() {
 
   local log_file="$pr_dir/tests.log"
   local install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
-  local test_cmd="$pm test"
+  local test_cmd
+  if [ ${#test_env[@]} -gt 0 ]; then
+    test_cmd="${test_env[*]} ${test_args[*]}"
+  else
+    test_cmd="${test_args[*]}"
+  fi
 
   if [ "$yes" = 0 ]; then
     if [ "$json" = 1 ]; then
@@ -133,9 +180,17 @@ review_test() {
   fi
   install_bytes="$(wc -c < "$log_file" | tr -d '[:space:]')"
 
+  if [ "$need_nx_bin" = 1 ]; then
+    { [ -f "$pr_code_dir/node_modules/.bin/nx" ] && [ -x "$pr_code_dir/node_modules/.bin/nx" ]; } || die 4 "nx is not installed in this repo (node_modules/.bin/nx)"
+  fi
+
   echo "th-review: running tests ($test_cmd)" >&2
   test_start="$SECONDS"
-  (cd "$pr_code_dir" && "$pm" test >> "$log_file" 2>&1 </dev/null) || test_rc=$?
+  if [ ${#test_env[@]} -gt 0 ]; then
+    (cd "$pr_code_dir" && env "${test_env[@]}" "${test_args[@]}" >> "$log_file" 2>&1 </dev/null) || test_rc=$?
+  else
+    (cd "$pr_code_dir" && "${test_args[@]}" >> "$log_file" 2>&1 </dev/null) || test_rc=$?
+  fi
   seconds=$((SECONDS - test_start))
 
   if [ "$json" = 1 ]; then

@@ -7,6 +7,7 @@ set -euo pipefail
 REVIEW="$ROOT/skills/th-pr-review/scripts/th-review"
 export GIT_CEILING_DIRECTORIES="$TMP"
 export TMP
+unset NX_NO_CLOUD NX_DAEMON
 
 # gh, pnpm, npm y with-token falsos para evitar llamadas reales.
 mkdir -p "$TMP/bin"
@@ -35,10 +36,18 @@ tool="${0##*/}"
 printf '%s %s\n' "$tool" "$*" >> "$TMP/pm.calls"
 printf '%s\n' "$PWD" >> "$TMP/pm.pwds"
 case "${1:-}" in
-  install|ci) phase=install ;;
-  test) phase=test ;;
+  install|ci)
+    phase=install
+    if [ -f "$TMP/pm.install.nx" ]; then
+      mkdir -p "$PWD/node_modules/.bin"
+      : > "$PWD/node_modules/.bin/nx"
+      chmod +x "$PWD/node_modules/.bin/nx"
+    fi
+    ;;
+  test|exec|run) phase=test ;;
   *) echo "unexpected $tool args: $*" >&2; exit 99 ;;
 esac
+printf 'NX_NO_CLOUD=%s NX_DAEMON=%s\n' "${NX_NO_CLOUD:-}" "${NX_DAEMON:-}" >> "$TMP/pm.envs"
 [ ! -f "$TMP/pm.$phase.out" ] || cat "$TMP/pm.$phase.out"
 [ ! -f "$TMP/pm.$phase.err" ] || cat "$TMP/pm.$phase.err" >&2
 if [ -f "$TMP/pm.$phase.rc" ]; then
@@ -89,8 +98,8 @@ setup_pr_worktree() {
 
 reset_fakes() {
   rm -f "$TMP/gh.calls" "$TMP/gh.pr_view.err" "$TMP/gh.pr_view.json" \
-    "$TMP/pm.calls" "$TMP/pm.pwds" "$TMP/prefix.calls" \
-    "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" \
+    "$TMP/pm.calls" "$TMP/pm.pwds" "$TMP/pm.envs" "$TMP/prefix.calls" \
+    "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" "$TMP/pm.install.nx" \
     "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" \
     "$HOME/.config/th-worktools/review.conf"
 }
@@ -133,17 +142,17 @@ printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 rm -f "$PR_CODE/package.json"
 run_review "$PR_CODE" test
 [ "$rc" = 4 ] || fail "$name (sin package.json): exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: no test script in package.json" ] || fail "$name (sin package.json): msg=[$err]"
+[ "$err" = "th-review: no test script in package.json (pass --script <name>)" ] || fail "$name (sin package.json): msg=[$err]"
 
 printf '{"scripts":{"build":"tsc"}}\n' > "$PR_CODE/package.json"
 run_review "$PR_CODE" test
 [ "$rc" = 4 ] || fail "$name (sin scripts.test): exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: no test script in package.json" ] || fail "$name (sin scripts.test): msg=[$err]"
+[ "$err" = "th-review: no test script in package.json (pass --script <name>)" ] || fail "$name (sin scripts.test): msg=[$err]"
 
 printf '{"scripts":{"test":""}}\n' > "$PR_CODE/package.json"
 run_review "$PR_CODE" test
 [ "$rc" = 4 ] || fail "$name (scripts.test vacío): exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: no test script in package.json" ] || fail "$name (scripts.test vacío): msg=[$err]"
+[ "$err" = "th-review: no test script in package.json (pass --script <name>)" ] || fail "$name (scripts.test vacío): msg=[$err]"
 pass "$name"
 
 # 3. falta el gestor -> 3 (y falta gh -> 3)
@@ -554,4 +563,187 @@ run_review "$PR_CODE" test --yes --json
 [ "$err" = "th-review: cannot write $PR_DIR/tests.log" ] || fail "$name: msg=[$err]"
 [ -z "$out" ] || fail "$name: stdout no vacío: [$out]"
 [ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm sin poder escribir tests.log"
+pass "$name"
+
+# 17. nx dry-run --json con --base main
+name="nx dry-run --json muestra comando nx affected con env y sha de origin/main sin script test"
+reset_fakes
+setup_pr_worktree 17
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+base17="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
+
+run_review "$PR_CODE" test --base main --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ -z "$err" ] || fail "$name: stderr no vacío: [$err]"
+expected_nx_cmd="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$base17 --head=HEAD"
+printf '%s' "$out" | jq -e --arg cmd "$expected_nx_cmd" '
+  .dry_run == true
+  and .install == "pnpm install --frozen-lockfile"
+  and .test == $cmd
+' >/dev/null || fail "$name: JSON=[$out]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm en dry-run"
+pass "$name"
+
+# 18. nx --yes (pnpm y npm) con NX_NO_CLOUD=true NX_DAEMON=false solo en test
+name="nx --yes ejecuta nx affected con NX_NO_CLOUD/NX_DAEMON solo en test (pnpm y npm)"
+reset_fakes
+setup_pr_worktree 18
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+base18="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (pnpm): exit=$rc, esperado 0: [$err]"
+expected_pnpm_nx="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$base18 --head=HEAD"
+case "$err" in *"th-review: running tests ($expected_pnpm_nx)"*) ;; *) fail "$name (pnpm progress): [$err]" ;; esac
+expected_calls18="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm exec nx affected -t test --base=$base18 --head=HEAD")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls18" ] || fail "$name (pnpm calls): [$(cat "$TMP/pm.calls")]"
+expected_envs18="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (pnpm envs): [$(cat "$TMP/pm.envs")]"
+
+# Variante npm (package-lock.json)
+reset_fakes
+rm -rf "$PR_CODE/pnpm-lock.yaml" "$PR_CODE/node_modules"
+printf '{}\n' > "$PR_CODE/package-lock.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (npm): exit=$rc, esperado 0: [$err]"
+expected_npm_nx="NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- nx affected -t test --base=$base18 --head=HEAD"
+case "$err" in *"th-review: running tests ($expected_npm_nx)"*) ;; *) fail "$name (npm progress): [$err]" ;; esac
+expected_npm_calls18="$(printf '%s\n' "npm ci" "npm exec --no -- nx affected -t test --base=$base18 --head=HEAD")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_npm_calls18" ] || fail "$name (npm calls): [$(cat "$TMP/pm.calls")]"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
+pass "$name"
+
+# 19. nx sin --base usa origin/HEAD; --base inexistente sale con 4 sin llamar a pm
+name="nx sin --base usa el sha de origin/HEAD y --base inexistente sale con 4 sin llamar a pm"
+reset_fakes
+setup_pr_worktree 19
+git -C "$TMP/repo-19" checkout -q -b develop main
+printf 'dev\n' > "$TMP/repo-19/dev.txt"
+git -C "$TMP/repo-19" add dev.txt
+git -C "$TMP/repo-19" commit -q -m "dev"
+git -C "$PR_CODE" update-ref refs/remotes/origin/develop "$(git -C "$TMP/repo-19" rev-parse develop)"
+git -C "$PR_CODE" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
+dev_sha="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/develop)"
+
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --json
+[ "$rc" = 0 ] || fail "$name (origin/HEAD): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg cmd "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$dev_sha --head=HEAD" '
+  .test == $cmd
+' >/dev/null || fail "$name (origin/HEAD): JSON=[$out]"
+
+run_review "$PR_CODE" test --base nope --yes
+[ "$rc" = 4 ] || fail "$name (--base nope): exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-review: no local ref for base: origin/nope" ] || fail "$name (--base nope): msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--base nope): llamó a pm"
+
+run_review "$PR_CODE" test --base
+[ "$rc" = 2 ] || fail "$name (--base sin valor): exit=$rc, esperado 2: [$err]"
+pass "$name"
+
+# 20. --script <name>
+name="--script elige <pm> run <name> sobre nx.json y test, rechaza script ausente (4) e inválidos (2)"
+reset_fakes
+setup_pr_worktree 20
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"scripts":{"test":"vitest","test:cli":"vitest cli"}}\n' > "$PR_CODE/package.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --script test:cli --json
+[ "$rc" = 0 ] || fail "$name (dry-run con nx.json): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.dry_run == true and .test == "NX_NO_CLOUD=true NX_DAEMON=false pnpm run test:cli"' >/dev/null || fail "$name (dry-run con nx.json): JSON=[$out]"
+
+run_review "$PR_CODE" test --script test:cli --yes --json
+[ "$rc" = 0 ] || fail "$name (--yes con nx.json): exit=$rc, esperado 0: [$err]"
+expected_calls20="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm run test:cli")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls20" ] || fail "$name (calls): [$(cat "$TMP/pm.calls")]"
+expected_envs20_nx="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs20_nx" ] || fail "$name (envs con nx.json): [$(cat "$TMP/pm.envs")]"
+
+# --script sin nx.json -> sin variables NX
+rm -f "$PR_CODE/nx.json" "$TMP/pm.calls" "$TMP/pm.envs"
+run_review "$PR_CODE" test --script test:cli --json
+[ "$rc" = 0 ] || fail "$name (dry-run sin nx.json): exit=$rc: [$err]"
+printf '%s' "$out" | jq -e '.dry_run == true and .test == "pnpm run test:cli"' >/dev/null || fail "$name (dry-run sin nx.json): JSON=[$out]"
+
+run_review "$PR_CODE" test --script test:cli --yes --json
+[ "$rc" = 0 ] || fail "$name (--yes sin nx.json): exit=$rc: [$err]"
+expected_envs20_plain="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD= NX_DAEMON=")"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs20_plain" ] || fail "$name (envs sin nx.json): [$(cat "$TMP/pm.envs")]"
+printf '{}\n' > "$PR_CODE/nx.json"
+
+# --base inválido también falla con --script
+rm -f "$TMP/pm.calls"
+run_review "$PR_CODE" test --base nope --script test:cli --yes
+[ "$rc" = 4 ] || fail "$name (--base nope con --script): exit=$rc: [$err]"
+[ "$err" = "th-review: no local ref for base: origin/nope" ] || fail "$name (--base nope con --script): msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--base nope con --script): llamó a pm"
+
+# script ausente -> 4, sin llamar a pm
+printf '{"scripts":{"test":"vitest"}}\n' > "$PR_CODE/package.json"
+run_review "$PR_CODE" test --script test:cli --yes
+[ "$rc" = 4 ] || fail "$name (script ausente): exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-review: no script 'test:cli' in package.json" ] || fail "$name (script ausente): msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (script ausente): llamó a pm"
+
+# --script sin valor o empezando por '-' -> 2
+run_review "$PR_CODE" test --script
+[ "$rc" = 2 ] || fail "$name (--script sin valor): exit=$rc, esperado 2: [$err]"
+
+run_review "$PR_CODE" test --script ""
+[ "$rc" = 2 ] || fail "$name (--script vacío): exit=$rc, esperado 2: [$err]"
+
+run_review "$PR_CODE" test --script -x
+[ "$rc" = 2 ] || fail "$name (--script -x): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: invalid script name: -x"*) ;; *) fail "$name (--script -x): err=[$err]" ;; esac
+pass "$name"
+
+# 21. marca ✖ (U+2716) en nx aparece en .failures
+name="marca ✖ (U+2716) de nx aparece en .failures"
+reset_fakes
+setup_pr_worktree 21
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+printf '1\n' > "$TMP/pm.test.rc"
+{
+  printf '✖  nx run app:test\n'
+  for i in $(seq 1 25); do printf 'summary line %d\n' "$i"; done
+} > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 1 and .failures[0] == "✖  nx run app:test"' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 22. nx.json sin node_modules/.bin/nx tras instalar sale con 4 sin correr tests
+name="nx.json sin ejecutable node_modules/.bin/nx tras instalar sale con 4 sin correr tests"
+reset_fakes
+setup_pr_worktree 22
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'install ok line\n' > "$TMP/pm.install.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in
+  *"th-review: nx is not installed in this repo (node_modules/.bin/nx)") ;;
+  *) fail "$name: msg=[$err]" ;;
+esac
+[ -z "$out" ] || fail "$name: stdout no vacío: [$out]"
+[ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
+[ "$(cat "$PR_DIR/tests.log")" = "install ok line" ] || fail "$name: tests.log=[$(cat "$PR_DIR/tests.log")]"
 pass "$name"

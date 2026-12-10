@@ -68,3 +68,6 @@ Ideas que quedan fuera de la versión en curso.
 - `th-pr-review`: sincronizar el worktree del PR con `origin/<base>` (`git merge`) antes de `test`, para corroborar que el PR se integra bien con la base actual (conflictos como hallazgo, tests sobre el estado resultante), como hacía `pr-review`. Por analizar: el commit de merge cuenta como `after_pr` y `th-wt close` no cerraría sin `--force`; alternativas: probar en un worktree temporal o deshacer el merge al terminar.
 - `th-review` (`review.conf`): soportar `deps-prefix` por repo (`<owner>/<repo>`), además de por organización (`<owner>`).
 - `th-review test`: sin límite de tiempo en `<pm> test`; un agente corta el comando hacia los 10 min (Claude Code a los 600000 ms), así que una suite larga o colgada (handle abierto, modo watch) no devuelve JSON y deja un `tests.log` a medias. Opciones: lanzarlo en segundo plano desde el `SKILL.md`, o un timeout configurable en el script.
+- `th-review test`: incluir otros objetivos Nx como `typecheck` y `lint` (`-t typecheck,lint,test`).
+- `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
+- `th-review test`: elegir proyectos a mano con `nx run-many --projects` (no hace falta: `affected` ya los calcula).

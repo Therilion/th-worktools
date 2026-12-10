@@ -150,7 +150,7 @@ Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.
 | --- | --- | --- |
 | `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) | disponible |
 | `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) | disponible |
-| `test [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks), guardando la salida en `tests.log` y devolviendo un resumen corto (opcional `deps-prefix` en `review.conf`) | disponible |
+| `test [--base <rama>] [--script <nombre>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx corre `nx affected -t test` con `NX_NO_CLOUD=true` y `NX_DAEMON=false`, o `--script` para scripts concretos), guardando la salida en `tests.log` y devolviendo un resumen corto (opcional `deps-prefix` en `review.conf`) | disponible |
 
 Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish` y `test` son dry-run por defecto (`--yes` para ejecutar) y `state.json` evita publicar dos veces la misma revisión. Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
 

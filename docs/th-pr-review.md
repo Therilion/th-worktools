@@ -2,7 +2,7 @@
 
 `th-review` (`skills/th-pr-review/scripts/th-review`) es el script del skill `th-pr-review`. Valida el borrador de revisión de un PR contra el diff (`draft`), ejecuta los tests de un PR del propio repo devolviendo un resumen corto (`test`), compara las ediciones del usuario frente al borrador y publica una sola review en GitHub (`publish`), manteniendo el estado en `state.json`.
 
-> **Estado en v0.3:** están implementados `draft` (`--base` y `--json`), `publish` (`--pending`, `--yes` y `--json`) y `test` (`--yes` y `--json`). Desde la terminal se puede invocar como `th-review <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-pr-review/scripts/th-review"`.
+> **Estado en v0.3:** están implementados `draft` (`--base` y `--json`), `publish` (`--pending`, `--yes` y `--json`) y `test` (`--base`, `--script`, `--yes` y `--json`). Desde la terminal se puede invocar como `th-review <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-pr-review/scripts/th-review"`.
 
 ---
 
@@ -23,7 +23,7 @@
 Flujo habitual:
 
 1. Abrir el PR con `th-wt pr <n>` y trabajar desde `pr-reviews/pr-<n>/code`.
-2. Si el PR es del propio repo, revisar el plan con `th-review test` y correr los tests con `th-review test --yes`.
+2. Si el PR es del propio repo, revisar el plan con `th-review test --base <base>` y correr los tests con `th-review test --base <base> --yes` (o `--script <nombre>` si aplica).
 3. Escribir `../report.md` y `../comments.md` y validar con `th-review draft --base <base>`.
 4. Revisar y editar ambos archivos a mano.
 5. Previsualizar cambios con `th-review publish` y publicar con `th-review publish --yes` (o `--pending --yes`).
@@ -37,7 +37,7 @@ Sintaxis exacta según `th-review --help`:
 ```text
 Usage: th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
-       th-review test [--yes] [--json]
+       th-review test [--base <branch>] [--script <name>] [--yes] [--json]
        th-review [draft|publish|test] -h | --help
 ```
 
@@ -209,31 +209,39 @@ th-review publish --pending --yes
 ### `test`
 
 ```text
-th-review test [--yes] [--json]
+th-review test [--base <rama>] [--script <nombre>] [--yes] [--json]
 ```
 
-Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` y devuelve un resumen corto (`exit`, `seconds`, `log`, `failures`). Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
+Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` y devuelve un resumen corto (`exit`, `seconds`, `log`, `failures`). En un monorepo Nx (`nx.json` en la raíz), sin `--script`, ejecuta `nx affected -t test` contra la base del PR (aunque exista un script `test` raíz); con `--script <nombre>` ejecuta un script concreto de `package.json`. Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
 
 **Flags:**
 
 | Flag | Efecto |
 |---|---|
-| `--yes` | Instala las dependencias y ejecuta `<gestor> test`. Sin `--yes`, hace dry-run, muestra los comandos y sale con `0` sin crear `tests.log`. |
+| `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`) para `nx affected`. Si se pasa, se valida siempre (incluso con `--script`). Si se omite, resuelve `refs/remotes/origin/HEAD` cuando Nx la necesita. |
+| `--script <nombre>` | Ejecuta `<gestor> run <nombre>` en lugar de `nx affected` o `test`. Requiere valor y no puede empezar por `-` (`2`: `invalid script name: <v>`). |
+| `--yes` | Instala las dependencias y ejecuta el comando de test elegido. Sin `--yes`, hace dry-run, muestra los comandos y sale con `0` sin crear `tests.log`. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Comprobaciones y efectos (en orden):**
 
-1. Comprueba `gh` en `PATH` (`3`: `missing dependency: gh`).
+1. Valida argumentos (`--base`, `--script`, `--yes`, `--json`; valor faltante o vacío → `2` `--script requires a script name` / `--base requires a branch name`; `--script` empezando por `-` → `2` `invalid script name: <v>`) y comprueba `gh` en `PATH` (`3`: `missing dependency: gh`).
 2. Resuelve el worktree del PR (`4`: `not a PR worktree; open it with th-wt pr <n>`).
 3. Consulta el PR con `gh pr view <n> --repo <owner/repo> --json isCrossRepository` (también en dry-run). Si `gh` falla o devuelve una salida inesperada sale con `4`; si `isCrossRepository` es `true`, sale con `4` (`refusing to run code from a fork`) sin leer `review.conf`, instalar ni ejecutar nada.
 4. Lee `~/.config/th-worktools/review.conf` (o `$XDG_CONFIG_HOME/th-worktools/review.conf`), si existe, y busca un `deps-prefix` para el propietario del repo (ver abajo). Si el archivo es inválido o ilegible sale con `4`.
-5. Detecta el gestor según el lockfile en la raíz del worktree (`pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `package-lock.json` → `npm ci`; sin ninguno: `4` `no supported lockfile (pnpm-lock.yaml or package-lock.json)`) y verifica que `package.json` exista y tenga `.scripts.test` como string no vacío (`4`: `no test script in package.json`).
+5. Antes de instalar, valida la base (`--base` siempre contra `refs/remotes/origin/<rama>`, `4`: `no local ref for base: origin/<rama>`; sin `--base`, `refs/remotes/origin/HEAD` solo si Nx la necesita, `4`: `no default branch for origin; pass --base`), detecta el gestor según el lockfile en la raíz del worktree (`pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `package-lock.json` → `npm ci`; sin ninguno: `4` `no supported lockfile (pnpm-lock.yaml or package-lock.json)`) y elige el comando de test en este orden:
+   - `--script <nombre>`: exige que `package.json` exista y tenga `.scripts[<nombre>]` como string no vacío (`4`: `no script '<nombre>' in package.json`); usa `<pm> run <nombre>`.
+   - Sin `--script`, si existe `nx.json` en la raíz del worktree (aunque exista un script `test` raíz; no lo requiere): usa `pnpm exec nx affected -t test --base=<base_sha> --head=HEAD` (con `pnpm`) o `npm exec --no -- nx affected -t test --base=<base_sha> --head=HEAD` (con `npm`).
+   - Si `package.json` tiene `.scripts.test` como string no vacío: usa `<pm> test`.
+   - En otro caso: sale con `4` (`no test script in package.json (pass --script <name>)`).
+   Siempre que exista `nx.json` en la raíz del worktree, el comando de test elegido (sea `nx affected` o `--script <nombre>`, ya que el script puede invocar a `nx`) corre con `NX_NO_CLOUD=true` y `NX_DAEMON=false`; la instalación nunca los recibe.
 6. Comprueba que el gestor (`pnpm` o `npm`) esté en `PATH` (`3`: `missing dependency: <pm>`) y, si aplica `deps-prefix`, que sea un ejecutable real en `PATH` resuelto con `type -P` (`3`: `deps-prefix <p> is not an executable in PATH (shell functions and aliases do not count)`).
-7. Sin `--yes` (dry-run): muestra los comandos previstos (instalación con su prefijo si aplica, `<pm> test` siempre sin prefijo, y ruta de `tests.log`), no crea `tests.log` ni ejecuta código del PR, y sale con `0`.
+7. Sin `--yes` (dry-run): muestra los comandos previstos (instalación con su prefijo si aplica, comando de test —incluyendo `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json` y siempre sin `deps-prefix`— y ruta de `tests.log`), no crea `tests.log` ni ejecuta código del PR, y sale con `0`.
 8. Con `--yes`: primero comprueba que `../tests.log` sea escribible; si no, sale con `1` (`cannot write <log>`) sin instalar nada. Luego ejecuta desde la raíz del worktree con `</dev/null`, sobrescribiendo `../tests.log` y enviando stdout+stderr de la instalación y de los tests solo a ese archivo (nada de su salida aparece en la terminal; solo mensajes de progreso en **stderr**):
-   - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`). Si la instalación falla, no se ejecutan los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
-   - Luego ejecuta `<pm> test` (siempre **sin** `deps-prefix`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`).
-   - Construye `failures` usando solo la parte del log escrita por `<pm> test` (sin la salida de la instalación): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0`, añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen no es un error del script: sale con `0` y lo refleja en `exit`.
+   - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`, y **sin** `NX_NO_CLOUD`/`NX_DAEMON`). Si la instalación falla, no se ejecutan los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
+   - Si se eligió `nx affected` y tras instalar `node_modules/.bin/nx` no es ejecutable, no se ejecutan los tests y sale con `4` (`nx is not installed in this repo (node_modules/.bin/nx)`), evitando que `pnpm exec nx` caiga a un `nx` global fuera del lockfile.
+   - Luego ejecuta el comando de test elegido (siempre **sin** `deps-prefix`, y con `NX_NO_CLOUD=true` y `NX_DAEMON=false` únicamente en este paso siempre que exista `nx.json`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`).
+   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0`, añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen no es un error del script: sale con `0` y lo refleja en `exit`.
 
 **Salida sin `--json`:**
 
@@ -242,7 +250,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
   ```text
   th-review: dry-run (pass --yes to run the PR's code)
     install: with-token pnpm install --frozen-lockfile
-    test:    pnpm test
+    test:    NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD
     log:     /ruta/a/pr-reviews/pr-142/tests.log
   ```
 
@@ -250,13 +258,13 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
 
 **Salida con `--json`:**
 
-En dry-run:
+En dry-run (ejemplo en monorepo Nx):
 
 ```json
 {
   "dry_run": true,
   "install": "with-token pnpm install --frozen-lockfile",
-  "test": "pnpm test",
+  "test": "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD",
   "log": "/ruta/a/pr-reviews/pr-142/tests.log"
 }
 ```
@@ -279,11 +287,11 @@ Con `--yes`:
 |---|---|---|
 | `dry_run` | `boolean` | Solo en dry-run (`true`). |
 | `install` | `string` | Solo en dry-run: comando completo de instalación (con `deps-prefix` si aplica). |
-| `test` | `string` | Solo en dry-run: comando de tests (`<gestor> test`, siempre sin prefijo). |
+| `test` | `string` | Solo en dry-run: comando completo de tests (p. ej. `pnpm test`, `pnpm run <nombre>` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=<sha> --head=HEAD`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
 | `log` | `string` | Ruta de `../tests.log` (en dry-run y con `--yes`). |
-| `exit` | `number` | Solo con `--yes`: código de salida de `<gestor> test`. |
-| `seconds` | `number` | Solo con `--yes`: duración entera en segundos de `<gestor> test` (sin la instalación). |
-| `failures` | `string[]` | Solo con `--yes`: de la salida de `<gestor> test` (sin la instalación), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
+| `exit` | `number` | Solo con `--yes`: código de salida del comando de tests. |
+| `seconds` | `number` | Solo con `--yes`: duración entera en segundos de la ejecución de los tests (sin la instalación). |
+| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
 
 #### Configuración: `review.conf`
 
@@ -304,17 +312,21 @@ deps-prefix mi-org with-token
 #### Red y seguridad en `test`
 
 - `test` consulta GitHub con `gh` también en dry-run (solo para comprobar `isCrossRepository` antes de hacer nada más) y, con `--yes`, usa la red al instalar dependencias.
-- Con `deps-prefix` configurado para la organización, la instalación recibe las credenciales del registro que inyecta ese ejecutable; el prefijo se aplica **únicamente** a la instalación y nunca a `<gestor> test`.
+- Con `deps-prefix` configurado para la organización, la instalación recibe las credenciales del registro que inyecta ese ejecutable; el prefijo se aplica **únicamente** a la instalación y nunca a los tests.
+- En monorepos Nx (`nx.json` en la raíz del worktree), `nx` corre desde la instalación del propio repo (`node_modules/.bin/nx`, invocado con `pnpm exec` o `npm exec --no --`, nunca descargado ni global) y el comando de test —tanto `nx affected` como `--script <nombre>`— recibe `NX_NO_CLOUD=true` (evita leer/escribir la caché remota de Nx Cloud del equipo) y `NX_DAEMON=false` (evita dejar procesos del PR corriendo tras terminar). La instalación nunca recibe estas variables.
 - `node_modules` queda en `code/` (ignorado por git; `th-wt close` lo elimina).
 
 **Ejemplos:**
 
 ```bash
-# Ver qué comandos ejecutaría sin correr código del PR
-th-review test --json
+# Ver qué comandos ejecutaría en un monorepo Nx frente a main
+th-review test --base main --json
 
-# Instalar dependencias y ejecutar los tests guardando el log completo
-th-review test --yes --json
+# Instalar dependencias y ejecutar los tests afectando al PR
+th-review test --base main --yes --json
+
+# Ejecutar un script concreto de package.json (p. ej. fuera de proyectos Nx)
+th-review test --base main --script test:cli --yes --json
 ```
 
 ---
@@ -391,6 +403,6 @@ Todos los errores y avisos se escriben en **stderr** con el prefijo `th-review: 
 |---|---|---|
 | `0` | OK | `-h` / `--help`, `draft` completado (también con avisos de longitud), `publish` completado (con o sin `--yes`) o `test` completado (dry-run o `--yes`, incluso si los tests fallan). |
 | `1` | Error | Error interno, fallo inesperado de escritura/sistema, `tests.log` no escribible (`cannot write <log>`) o fallo al instalar dependencias en `test --yes`. |
-| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido o `--base` sin valor. |
+| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--base`/`--script` sin valor o vacío (`--base requires a branch name` / `--script requires a script name`) o `--script` que empieza por `-` (`invalid script name: <v>`). |
 | `3` | Dependencia faltante | Falta `git` o `jq` en `PATH`, `gh` en `publish`/`test`, o el gestor de paquetes (`pnpm`/`npm`) o ejecutable `deps-prefix` en `test`. |
-| `4` | Precondición no cumplida | Fuera de un worktree de PR, falta `origin/HEAD` o `--base` local en `draft`, `comments.md`, `state.json` o `review.conf` inválidos, línea o rango fuera del diff, falta `comments.draft.md` en `publish`, review ya publicada o pendiente, PR de un fork, sin lockfile soportado o sin script `test` en `package.json`, fallo de `gh` o rechazo de la API de GitHub (p. ej. `422`). |
+| `4` | Precondición no cumplida | Fuera de un worktree de PR, falta `origin/HEAD` o `--base` local en `draft`/`test`, `comments.md`, `state.json` o `review.conf` inválidos, línea o rango fuera del diff, falta `comments.draft.md` en `publish`, review ya publicada o pendiente, PR de un fork, sin lockfile soportado, sin script `test` (o `<nombre>` con `--script`) en `package.json`, `node_modules/.bin/nx` ausente tras instalar con `nx affected` (`nx is not installed in this repo (node_modules/.bin/nx)`), fallo de `gh` o rechazo de la API de GitHub (p. ej. `422`). |
