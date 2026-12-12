@@ -9,6 +9,11 @@ export GIT_CEILING_DIRECTORIES="$TMP"
 export TMP
 unset NX_NO_CLOUD NX_DAEMON
 
+HAS_NODE_GLOB=0
+if command -v node >/dev/null 2>&1 && node -e 'process.exit(typeof require("node:path").matchesGlob === "function" ? 0 : 1)' >/dev/null 2>&1; then
+  HAS_NODE_GLOB=1
+fi
+
 # gh, pnpm, npm y with-token falsos para evitar llamadas reales.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'GH'
@@ -65,8 +70,13 @@ case "${1:-}" in
       report_rel=""
     fi
     if [ -f "$TMP/pm.stryker.make_tmp" ]; then
-      mkdir -p "$PWD/.stryker-tmp/sandbox"
-      : > "$PWD/.stryker-tmp/sandbox/tmp.js"
+      tmp_rel=""
+      if [ -n "$wrapper" ] && [ -f "$wrapper" ]; then
+        tmp_rel="$(sed -n 's/.*tempDirName: "\([^"]*\)".*/\1/p' "$wrapper" | head -n 1)"
+      fi
+      tmp_rel="${tmp_rel:-.stryker-tmp}"
+      mkdir -p "$PWD/$tmp_rel/sandbox"
+      : > "$PWD/$tmp_rel/sandbox/tmp.js"
     fi
     if [ -f "$TMP/pm.stryker.sleep" ]; then
       sleep "$(cat "$TMP/pm.stryker.sleep")"
@@ -76,13 +86,31 @@ case "${1:-}" in
       mkdir -p "$PWD/$(dirname "$newf")"
       : > "$PWD/$newf"
     fi
-    if [ -f "$TMP/pm.stryker.json" ] && [ ! -f "$TMP/pm.stryker.skip_json" ] && [ -n "$report_rel" ]; then
+    run_n=1
+    if [ -f "$TMP/stryker.count" ]; then
+      run_n=$(( $(cat "$TMP/stryker.count") + 1 ))
+    fi
+    printf '%s\n' "$run_n" > "$TMP/stryker.count"
+    printf '%s\n' "$@" > "$TMP/stryker.argv.$run_n"
+    [ -n "$wrapper" ] && [ -f "$wrapper" ] && cp "$wrapper" "$TMP/stryker.wrapper.$run_n.mjs" || true
+    src_json="$TMP/pm.stryker.json"
+    if [ -f "$TMP/pm.stryker.json.$run_n" ]; then
+      src_json="$TMP/pm.stryker.json.$run_n"
+    fi
+    if [ -f "$src_json" ] && [ ! -f "$TMP/pm.stryker.skip_json" ] && [ -n "$report_rel" ]; then
       case "$report_rel" in
         /*) out_json="$report_rel" ;;
         *) out_json="$PWD/$report_rel" ;;
       esac
       mkdir -p "$(dirname "$out_json")"
-      cp "$TMP/pm.stryker.json" "$out_json"
+      cp "$src_json" "$out_json"
+    fi
+    if [ -f "$TMP/pm.stryker.fail_on" ] && [ "$(cat "$TMP/pm.stryker.fail_on")" = "$run_n" ]; then
+      fail_rc=2
+      [ -f "$TMP/pm.stryker.fail_rc" ] && fail_rc="$(cat "$TMP/pm.stryker.fail_rc")"
+      [ ! -f "$TMP/pm.stryker.out" ] || cat "$TMP/pm.stryker.out"
+      [ ! -f "$TMP/pm.stryker.err" ] || cat "$TMP/pm.stryker.err" >&2
+      exit "$fail_rc"
     fi
     ;;
   *)
@@ -153,10 +181,10 @@ commit_pr_change() {
 reset_fakes() {
   rm -f "$TMP/gh.calls" "$TMP/gh.pr_view.err" "$TMP/gh.pr_view.json" \
     "$TMP/pm.calls" "$TMP/pm.pwds" "$TMP/pm.envs" "$TMP/prefix.calls" \
-    "$TMP/stryker.argv" "$TMP/stryker.wrapper.mjs" \
+    "$TMP/stryker.argv" "$TMP/stryker.argv."* "$TMP/stryker.wrapper.mjs" "$TMP/stryker.wrapper."* "$TMP/stryker.count" \
     "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" "$TMP/pm.install.stryker" \
-    "$TMP/pm.stryker.out" "$TMP/pm.stryker.err" "$TMP/pm.stryker.rc" \
-    "$TMP/pm.stryker.json" "$TMP/pm.stryker.skip_json" \
+    "$TMP/pm.stryker.out" "$TMP/pm.stryker.err" "$TMP/pm.stryker.rc" "$TMP/pm.stryker.fail_on" "$TMP/pm.stryker.fail_rc" \
+    "$TMP/pm.stryker.json" "$TMP/pm.stryker.json."* "$TMP/pm.stryker.skip_json" \
     "$TMP/pm.stryker.make_tmp" "$TMP/pm.stryker.sleep" "$TMP/pm.stryker.leave_file" \
     "$HOME/.config/th-worktools/review.conf"
 }
@@ -182,9 +210,10 @@ run_review "$PR_CODE" mutate
 [ "$rc" = 4 ] || fail "$name (sin package.json): exit=$rc, esperado 4: [$err]"
 [ "$err" = "th-review: stryker is not configured in this repo" ] || fail "$name (sin package.json): msg=[$err]"
 
-# (c) con devDependency pero sin archivo de config
+# (c) con devDependency pero sin archivo de config (con rangos JS/TS)
 printf '{"name":"demo","devDependencies":{"@stryker-mutator/core":"^9.0.0"}}\n' > "$PR_CODE/package.json"
 rm -f "$PR_CODE/stryker.config.mjs"
+printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
 commit_pr_change "remove stryker config"
 run_review "$PR_CODE" mutate
 [ "$rc" = 4 ] || fail "$name (sin config): exit=$rc, esperado 4: [$err]"
@@ -200,8 +229,7 @@ run_review "$PR_CODE" mutate
 # (e) reconoce .stryker.conf.json (con punto delante)
 rm -f "$PR_CODE/stryker.conf.json5"
 printf '{"testRunner":"vitest"}\n' > "$PR_CODE/.stryker.conf.json"
-printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
-commit_pr_change "add .stryker.conf.json and change"
+commit_pr_change "add .stryker.conf.json"
 run_review "$PR_CODE" mutate --json
 [ "$rc" = 0 ] || fail "$name (.stryker.conf.json): exit=$rc, esperado 0: [$err]"
 pass "$name"
@@ -289,6 +317,9 @@ pass "$name"
 
 # 5. mutate excluye tests (.test., .spec., __tests__, __mocks__), .d.ts y rutas con caracteres no soportados (, : glob)
 name="mutate excluye tests (.test., .spec., __tests__, __mocks__), .d.ts y rutas con , : o glob"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 5
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -320,9 +351,13 @@ for skipped in 'src/a,b.ts' 'src/a:b.ts' 'src/[id]/x.js' 'src/(auth)/y.js'; do
   esac
 done
 pass "$name"
+fi
 
 # 6. mutate pasa los rangos de líneas cambiadas en un solo --mutate
 name="mutate pasa los rangos de líneas cambiadas en un solo --mutate"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 6
 # Añadimos archivos base para dos hunks separados, borrado puro de línea y archivo borrado
@@ -370,6 +405,7 @@ case "$mutate_val" in
 esac
 [ "$(sed -n '2p' "$TMP/pm.pwds")" = "$PR_CODE" ] || fail "$name: cwd de stryker=[$(sed -n '2p' "$TMP/pm.pwds")]"
 pass "$name"
+fi
 
 # 7. mutate dry-run en texto y --json sin instalar
 name="mutate dry-run en texto y --json sin instalar"
@@ -400,7 +436,7 @@ run_review "$PR_CODE" mutate --json
 printf '%s' "$out" | jq -e --arg log "$PR_DIR/mutation.log" --arg wr "$PR_DIR/stryker.config.mjs" '
   .dry_run == true
   and .install == "with-token pnpm install --frozen-lockfile"
-  and .mutate == ("pnpm exec stryker run " + $wr + " --reporters json --mutate src/a.ts:1-1 --fileLogLevel off --cleanTempDir always --allowEmpty")
+  and .mutate == [("pnpm exec stryker run " + $wr + " --reporters json --mutate src/a.ts:1-1 --fileLogLevel off --cleanTempDir always --allowEmpty")]
   and .log == $log
   and .mutated == ["src/a.ts"]
   and (keys | sort == ["dry_run","install","log","mutate","mutated"])
@@ -411,6 +447,9 @@ pass "$name"
 
 # 8. mutate escribe el envoltorio que importa la config del repo y sobrescribe fileName, incremental, inPlace, thresholds.break y tempDirName
 name="mutate escribe el envoltorio que importa la config del repo y sobrescribe fileName, incremental, inPlace, thresholds.break y tempDirName"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 8
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -452,9 +491,13 @@ grep -q 'readFileSync' "$TMP/stryker.wrapper.mjs" || fail "$name (.json): falta 
 grep -q 'JSON.parse' "$TMP/stryker.wrapper.mjs" || fail "$name (.json): falta JSON.parse: [$(cat "$TMP/stryker.wrapper.mjs")]"
 grep -q "$PR_CODE/stryker.conf.json" "$TMP/stryker.wrapper.mjs" || fail "$name (.json): falta ruta del repo: [$(cat "$TMP/stryker.wrapper.mjs")]"
 pass "$name"
+fi
 
 # 9. mutate resume mutation.json: score calculado, contadores y como mucho 30 supervivientes
 name="mutate resume mutation.json: score calculado, contadores y como mucho 30 supervivientes"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 9
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -537,9 +580,13 @@ run_review "$PR_CODE" mutate --yes
 [ "$rc" = 0 ] || fail "$name (sin replacement): exit=$rc, esperado 0: [$err]"
 grep -qxF '  src/a.ts:7 BlockStatement -> ' <<<"$err" || fail "$name (sin replacement): stderr=[$err]"
 pass "$name"
+fi
 
 # 10. mutate sin mutantes válidos: score null
 name="mutate sin mutantes válidos: score null"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 10
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -578,9 +625,13 @@ case "$err" in
   *) fail "$name (texto): stderr=[$err]" ;;
 esac
 pass "$name"
+fi
 
-# 11. mutate borra .stryker-tmp y no deja archivos nuevos en code/
-name="mutate borra .stryker-tmp y no deja archivos nuevos en code/"
+# 11. mutate borra .stryker-tmp, también tras SIGTERM
+name="mutate borra .stryker-tmp, también tras SIGTERM"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 11
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -613,10 +664,15 @@ wait "$pid" || wrc=$?
 [ "$sent_term" = 1 ] || fail "$name (SIGTERM): no llegó a crearse .stryker-tmp"
 [ "$wrc" = 143 ] || fail "$name (SIGTERM): exit=$wrc, esperado 143"
 [ ! -e "$PR_CODE/.stryker-tmp" ] || fail "$name (SIGTERM): dejó .stryker-tmp tras SIGTERM"
+[ -z "$(git -C "$PR_CODE" status --porcelain)" ] || fail "$name (SIGTERM): dejó cambios en code/"
 pass "$name"
+fi
 
 # 12. mutate avisa si code/ queda con archivos nuevos
 name="mutate avisa si code/ queda con archivos nuevos"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 12
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -634,9 +690,13 @@ case "$err" in
   *) fail "$name: faltó aviso de archivos nuevos en stderr=[$err]" ;;
 esac
 pass "$name"
+fi
 
 # 13. mutate con Stryker fallido sale con 1 y el final de mutation.log
 name="mutate con Stryker fallido sale con 1 y el final de mutation.log"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 13
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -657,9 +717,13 @@ case "$err" in
   *"stryker line 5"*) fail "$name: incluyó líneas anteriores al tail -n 20: [$err]" ;;
 esac
 pass "$name"
+fi
 
 # 14. mutate sin node_modules/.bin/stryker tras instalar sale con 4
 name="mutate sin node_modules/.bin/stryker tras instalar sale con 4"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 14
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
@@ -676,9 +740,13 @@ esac
 [ -z "$out" ] || fail "$name: stdout no vacío: [$out]"
 [ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
 pass "$name"
+fi
 
 # 15. mutate con nx.json pasa NX_NO_CLOUD y NX_DAEMON solo a Stryker
 name="mutate con nx.json pasa NX_NO_CLOUD y NX_DAEMON solo a Stryker"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
 reset_fakes
 setup_pr_worktree 15
 printf '{}\n' > "$PR_CODE/nx.json"
@@ -694,7 +762,8 @@ run_review "$PR_CODE" mutate --json
 printf '%s' "$out" | jq -e '
   .dry_run == true
   and .install == "pnpm install --frozen-lockfile"
-  and (.mutate | startswith("NX_NO_CLOUD=true NX_DAEMON=false pnpm exec stryker run "))
+  and (.mutate | length == 1)
+  and (.mutate[0] | startswith("NX_NO_CLOUD=true NX_DAEMON=false pnpm exec stryker run "))
 ' >/dev/null || fail "$name (pnpm dry-run): JSON=[$out]"
 
 run_review "$PR_CODE" mutate --yes --json
@@ -717,10 +786,566 @@ run_review "$PR_CODE" mutate --json
 printf '%s' "$out" | jq -e '
   .dry_run == true
   and .install == "npm ci"
-  and (.mutate | startswith("NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- stryker run "))
+  and (.mutate | length == 1)
+  and (.mutate[0] | startswith("NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- stryker run "))
 ' >/dev/null || fail "$name (npm dry-run): JSON=[$out]"
 
 run_review "$PR_CODE" mutate --yes --json
 [ "$rc" = 0 ] || fail "$name (npm --yes): exit=$rc, esperado 0: [$err]"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs15" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
 pass "$name"
+fi
+
+# Helper para crear un repo monorepo sin config en la raíz.
+setup_mono_worktree() {
+  local n="$1"
+  local repo_dir="$TMP/repo-$n" wt_code wt_root
+  git init -q -b main "$repo_dir"
+  git -C "$repo_dir" remote add origin "git@github.com:acme/demo.git"
+  printf 'node_modules/\n' > "$repo_dir/.gitignore"
+  printf 'lockfileVersion: 9.0\n' > "$repo_dir/pnpm-lock.yaml"
+  printf '{"name":"mono","devDependencies":{"@stryker-mutator/core":"^10.0.0"}}\n' > "$repo_dir/package.json"
+  mkdir -p "$repo_dir/packages/a/src/domain" "$repo_dir/packages/a/src/infrastructure"
+  mkdir -p "$repo_dir/packages/b/src/application"
+  mkdir -p "$repo_dir/tools"
+  printf 'export default { testRunner: "vitest" };\n' > "$repo_dir/packages/a/stryker.config.mjs"
+  printf 'export default { testRunner: "vitest" };\n' > "$repo_dir/packages/b/stryker.config.mjs"
+  printf 'export const a = 1;\n' > "$repo_dir/packages/a/src/domain/calc.ts"
+  printf 'export const r = 1;\n' > "$repo_dir/packages/a/src/infrastructure/repo.ts"
+  printf 'export const b = 1;\n' > "$repo_dir/packages/b/src/application/use.ts"
+  printf 'export const t = 1;\n' > "$repo_dir/tools/cli.ts"
+  git -C "$repo_dir" add .
+  git -C "$repo_dir" commit -q -m "base"
+  git -C "$repo_dir" update-ref refs/remotes/origin/main HEAD
+  git -C "$repo_dir" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+  wt_root="$HOME/.worktrees/acme/demo/pr-reviews/pr-$n"
+  wt_code="$wt_root/code"
+  mkdir -p "$wt_root"
+  git -C "$repo_dir" worktree add -q --no-track -b "review/pr-$n" "$wt_code" main
+  PR_DIR="$wt_root"
+  PR_CODE="$wt_code"
+  REPO_DIR="$repo_dir"
+}
+
+# 16. mutate con config por proyecto: corre desde la raíz con la config del proyecto y solo sus rangos
+name="mutate con config por proyecto: corre desde la raíz con la config del proyecto y solo sus rangos"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 16
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+commit_pr_change "change context a"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ "$(cat "$TMP/stryker.count")" = 1 ] || fail "$name: esperaba 1 ejecución, got=[$(cat "$TMP/stryker.count" 2>/dev/null || true)]"
+[ "$(sed -n '2p' "$TMP/pm.pwds")" = "$PR_CODE" ] || fail "$name: cwd=[$(sed -n '2p' "$TMP/pm.pwds")]"
+grep -q "file://$PR_CODE/packages/a/stryker.config.mjs" "$TMP/stryker.wrapper.1.mjs" || fail "$name: wrapper=[$(cat "$TMP/stryker.wrapper.1.mjs")]"
+mutate_val16="$(awk '/^--mutate$/{getline; print; exit}' "$TMP/stryker.argv.1")"
+[ "$mutate_val16" = "packages/a/src/domain/calc.ts:1-1" ] || fail "$name: --mutate=[$mutate_val16]"
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/domain/calc.ts"]' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+fi
+
+# 17. mutate con dos proyectos: una ejecución por config y resumen sumado
+name="mutate con dos proyectos: una ejecución por config y resumen sumado"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 17
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+commit_pr_change "change b and a"
+touch "$TMP/pm.install.stryker"
+printf 'INST_LINE\n' > "$TMP/pm.install.out"
+printf 'STRYKER_LINE\n' > "$TMP/pm.stryker.out"
+
+# Run 1 (config a): 1 Killed, 1 Timeout, 20 Survived
+jq -n '
+  {
+    files: {
+      "packages/a/src/domain/calc.ts": {
+        mutants: (
+          [
+            {mutatorName: "ArithmeticOperator", replacement: "-", location: {start: {line: 1}}, status: "Killed"},
+            {mutatorName: "BooleanLiteral", replacement: "false", location: {start: {line: 2}}, status: "Timeout"}
+          ] + [range(1; 21) | {
+            mutatorName: "BlockStatement",
+            replacement: ("a_" + tostring),
+            location: {start: {line: (10 + .)}},
+            status: "Survived"
+          }]
+        )
+      }
+    }
+  }
+' > "$TMP/pm.stryker.json.1"
+
+# Run 2 (config b): 1 NoCoverage, 15 Survived (total 35 -> cap 30)
+jq -n '
+  {
+    files: {
+      "packages/b/src/application/use.ts": {
+        mutants: (
+          [
+            {mutatorName: "StringLiteral", replacement: "\"\"", location: {start: {line: 3}}, status: "NoCoverage"}
+          ] + [range(1; 16) | {
+            mutatorName: "ConditionalExpression",
+            replacement: ("b_" + tostring),
+            location: {start: {line: (30 + .)}},
+            status: "Survived"
+          }]
+        )
+      }
+    }
+  }
+' > "$TMP/pm.stryker.json.2"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ "$(cat "$TMP/stryker.count")" = 2 ] || fail "$name: esperaba 2 ejecuciones, got=[$(cat "$TMP/stryker.count" 2>/dev/null || true)]"
+grep -q "file://$PR_CODE/packages/a/stryker.config.mjs" "$TMP/stryker.wrapper.1.mjs" || fail "$name: run 1 no usó config a"
+grep -q "file://$PR_CODE/packages/b/stryker.config.mjs" "$TMP/stryker.wrapper.2.mjs" || fail "$name: run 2 no usó config b"
+[ "$(awk '/^--mutate$/{getline; print; exit}' "$TMP/stryker.argv.1")" = "packages/a/src/domain/calc.ts:1-1" ] || fail "$name: argv1=[$(cat "$TMP/stryker.argv.1")]"
+[ "$(awk '/^--mutate$/{getline; print; exit}' "$TMP/stryker.argv.2")" = "packages/b/src/application/use.ts:1-1" ] || fail "$name: argv2=[$(cat "$TMP/stryker.argv.2")]"
+
+# (1+1) / (1+1+35+1) * 100 = 5.26
+printf '%s' "$out" | jq -e '
+  .score == 5.26
+  and .killed == 1
+  and .survived == 35
+  and .no_coverage == 1
+  and .timeout == 1
+  and .mutated == ["packages/a/src/domain/calc.ts", "packages/b/src/application/use.ts"]
+  and (.survivors | length == 30)
+  and .survivors[0].file == "packages/a/src/domain/calc.ts"
+  and .survivors[29].file == "packages/b/src/application/use.ts"
+  and .survivors[29].replacement == "b_10"
+' >/dev/null || fail "$name: JSON=[$out]"
+grep -qxF 'INST_LINE' "$PR_DIR/mutation.log" || fail "$name: log sin install"
+[ "$(grep -cxF 'STRYKER_LINE' "$PR_DIR/mutation.log")" = 2 ] || fail "$name: log sin ambas ejecuciones de stryker"
+
+# Si la primera ejecución falla, sale con 1, no corre la segunda y no deja mutation.json
+rm -f "$TMP/stryker.count"
+printf '1\n' > "$TMP/pm.stryker.fail_on"
+printf '3\n' > "$TMP/pm.stryker.fail_rc"
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 1 ] || fail "$name (fallo en 1ra): exit=$rc, esperado 1: [$err]"
+[ "$(cat "$TMP/stryker.count")" = 1 ] || fail "$name (fallo en 1ra): stryker.count=[$(cat "$TMP/stryker.count" 2>/dev/null || true)]"
+[ ! -e "$PR_DIR/mutation.json" ] || fail "$name (fallo en 1ra): dejó mutation.json"
+case "$err" in
+  *"th-review: stryker failed (exit 3); see $PR_DIR/mutation.log"*) ;;
+  *) fail "$name (fallo en 1ra): stderr=[$err]" ;;
+esac
+pass "$name"
+fi
+
+# 18. mutate salta con aviso un archivo sin config en ningún directorio superior
+name="mutate salta con aviso un archivo sin config en ningún directorio superior"
+reset_fakes
+setup_mono_worktree 18
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const t = 2;\n' > "$PR_CODE/tools/cli.ts"
+commit_pr_change "change context a and tools"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --json
+[ "$rc" = 0 ] || fail "$name (dry-run): exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"th-review: warning: no stryker config for tools/cli.ts; skipped"*) ;;
+  *) fail "$name (dry-run): faltó aviso en stderr=[$err]" ;;
+esac
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/domain/calc.ts"] and (.mutate | length == 1)' >/dev/null || fail "$name (dry-run): JSON=[$out]"
+
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name (--yes): exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"th-review: warning: no stryker config for tools/cli.ts; skipped"*) ;;
+  *) fail "$name (--yes): faltó aviso en stderr=[$err]" ;;
+esac
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/domain/calc.ts"]' >/dev/null || fail "$name (--yes): JSON=[$out]"
+pass "$name"
+fi
+
+# 19. mutate con rangos pero sin ninguna config sale con 4
+name="mutate con rangos pero sin ninguna config sale con 4"
+reset_fakes
+setup_mono_worktree 19
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const t = 2;\n' > "$PR_CODE/tools/cli.ts"
+commit_pr_change "change only tools"
+
+run_review "$PR_CODE" mutate
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-review: stryker is not configured in this repo" ] || fail "$name: msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm"
+pass "$name"
+
+# 20. mutate con config en la raíz sigue funcionando
+name="mutate con config en la raíz sigue funcionando"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_pr_worktree 20
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+mkdir -p "$PR_CODE/packages/sub"
+printf 'export const s = 2;\n' > "$PR_CODE/packages/sub/mod.ts"
+commit_pr_change "change nested file under root config"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/sub/mod.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+grep -q "file://$PR_CODE/stryker.config.mjs" "$TMP/stryker.wrapper.1.mjs" || fail "$name: no usó config raíz"
+printf '%s' "$out" | jq -e '.mutated == ["packages/sub/mod.ts"]' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+fi
+
+# 21. mutate --yes descarta con aviso los archivos fuera del mutate de la config
+name="mutate --yes descarta con aviso los archivos fuera del mutate de la config"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 21
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+cat > "$PR_CODE/packages/a/stryker.config.mjs" <<'EOF'
+export default {
+  testRunner: "vitest",
+  mutate: [
+    "packages/a/src/{domain,application}/**/*.ts",
+    "!packages/a/src/**/*.internal.ts",
+  ],
+};
+EOF
+cat > "$PR_CODE/packages/b/stryker.conf.json" <<'EOF'
+{
+  "testRunner": "vitest",
+  "mutate": ["packages/b/src/application/**/*.ts"]
+}
+EOF
+rm -f "$PR_CODE/packages/b/stryker.config.mjs"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const x = 1;\n' > "$PR_CODE/packages/a/src/domain/secret.internal.ts"
+printf 'export const r = 2;\n' > "$PR_CODE/packages/a/src/infrastructure/repo.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "mutate filter test"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json.1"
+printf '{"files":{"packages/b/src/application/use.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json.2"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"th-review: warning: outside the mutate patterns of packages/a/stryker.config.mjs: packages/a/src/domain/secret.internal.ts, packages/a/src/infrastructure/repo.ts"*) ;;
+  *) fail "$name: faltó aviso outside the mutate patterns en stderr=[$err]" ;;
+esac
+mutate_val21_1="$(awk '/^--mutate$/{getline; print; exit}' "$TMP/stryker.argv.1")"
+[ "$mutate_val21_1" = "packages/a/src/domain/calc.ts:1-1" ] || fail "$name: argv1=[$mutate_val21_1]"
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/domain/calc.ts", "packages/b/src/application/use.ts"]' >/dev/null || fail "$name: JSON=[$out]"
+
+# Config sin array mutate (p. ej. string o ausente) no filtra
+cat > "$PR_CODE/packages/a/stryker.config.mjs" <<'EOF'
+export default { testRunner: "vitest", mutate: "not-an-array" };
+EOF
+commit_pr_change "non-array mutate"
+reset_fakes
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{}}\n' > "$TMP/pm.stryker.json"
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name (no array): exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"outside the mutate patterns"*) fail "$name (no array): no debía avisar outside the mutate patterns: [$err]" ;;
+esac
+printf '%s' "$out" | jq -e '(.mutated | length) == 5' >/dev/null || fail "$name (no array): JSON=[$out]"
+pass "$name"
+fi
+
+# 22. mutate --yes sin archivos dentro del mutate de la config: 0 sin llamar a Stryker
+name="mutate --yes sin archivos dentro del mutate de la config: 0 sin llamar a Stryker"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 22
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+cat > "$PR_CODE/packages/a/stryker.config.mjs" <<'EOF'
+export default {
+  testRunner: "vitest",
+  mutate: ["packages/a/src/{domain,application}/**/*.ts"],
+};
+EOF
+printf 'export const r = 2;\n' > "$PR_CODE/packages/a/src/infrastructure/repo.ts"
+commit_pr_change "only infrastructure changed"
+touch "$TMP/pm.install.stryker"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name (--json): exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"th-review: warning: outside the mutate patterns of packages/a/stryker.config.mjs: packages/a/src/infrastructure/repo.ts"*) ;;
+  *) fail "$name (--json): faltó aviso en stderr=[$err]" ;;
+esac
+printf '%s' "$out" | jq -e '
+  .score == null
+  and .killed == 0
+  and .survived == 0
+  and .no_coverage == 0
+  and .timeout == 0
+  and .mutated == []
+  and .survivors == []
+' >/dev/null || fail "$name (--json): JSON=[$out]"
+[ ! -e "$TMP/stryker.count" ] || fail "$name (--json): llamó a Stryker"
+[ ! -e "$PR_DIR/mutation.json" ] || fail "$name (--json): dejó mutation.json"
+
+run_review "$PR_CODE" mutate --yes
+[ "$rc" = 0 ] || fail "$name (texto): exit=$rc, esperado 0: [$err]"
+[ -z "$out" ] || fail "$name (texto): stdout no vacío: [$out]"
+[ ! -e "$TMP/stryker.count" ] || fail "$name (texto): llamó a Stryker"
+pass "$name"
+fi
+
+# 23. mutate --yes sin node sale con 3
+name="mutate --yes sin node sale con 3"
+reset_fakes
+setup_mono_worktree 23
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+commit_pr_change "change a"
+
+mkdir -p "$TMP/nonode"
+for tool in env bash git jq awk sed grep head tail tr cat rm mv mktemp sort wc printf dirname mkdir chmod sleep; do
+  p="$(command -v "$tool" 2>/dev/null || true)"
+  [ -n "$p" ] && ln -sf "$p" "$TMP/nonode/$tool"
+done
+ln -sf "$TMP/bin/gh" "$TMP/nonode/gh"
+ln -sf "$TMP/bin/pnpm" "$TMP/nonode/pnpm"
+
+rc=0
+err="$(cd "$PR_CODE" && PATH="$TMP/nonode" "$REVIEW" mutate --yes 2>&1)" || rc=$?
+[ "$rc" = 3 ] || fail "$name: exit=$rc, esperado 3: [$err]"
+[ "$err" = "th-review: missing dependency: node" ] || fail "$name: msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm sin node"
+
+# Dry-run sin node sigue funcionando
+rc=0
+err="$(cd "$PR_CODE" && PATH="$TMP/nonode" "$REVIEW" mutate 2>&1)" || rc=$?
+[ "$rc" = 0 ] || fail "$name (dry-run sin node): exit=$rc, esperado 0: [$err]"
+pass "$name"
+
+# 23b. mutate --yes con node sin path.matchesGlob sale con 3 sin instalar
+name="mutate --yes con node sin path.matchesGlob sale con 3"
+mkdir -p "$TMP/oldnode"
+for tool in env bash git jq awk sed grep head tail tr cat rm mv mktemp sort wc printf dirname mkdir chmod sleep; do
+  p="$(command -v "$tool" 2>/dev/null || true)"
+  [ -n "$p" ] && ln -sf "$p" "$TMP/oldnode/$tool"
+done
+ln -sf "$TMP/bin/gh" "$TMP/oldnode/gh"
+ln -sf "$TMP/bin/pnpm" "$TMP/oldnode/pnpm"
+cat > "$TMP/oldnode/node" <<'OLDNODE'
+#!/usr/bin/env bash
+exit 1
+OLDNODE
+chmod +x "$TMP/oldnode/node"
+
+rm -f "$TMP/pm.calls"
+rc=0
+err="$(cd "$PR_CODE" && PATH="$TMP/oldnode" "$REVIEW" mutate --yes 2>&1)" || rc=$?
+[ "$rc" = 3 ] || fail "$name: exit=$rc, esperado 3: [$err]"
+[ "$err" = "th-review: node >= 22.5 is required (path.matchesGlob)" ] || fail "$name: msg=[$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm con node antiguo"
+pass "$name"
+
+# 24. mutate dry-run lista un comando por config sin importar la config
+name="mutate dry-run lista un comando por config sin importar la config"
+reset_fakes
+setup_mono_worktree 24
+printf 'throw new Error("must not import config during dry-run");\n' > "$REPO_DIR/packages/a/stryker.config.mjs"
+git -C "$REPO_DIR" add packages/a/stryker.config.mjs
+git -C "$REPO_DIR" commit -q -m "broken js config on base"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const r = 2;\n' > "$PR_CODE/packages/a/src/infrastructure/repo.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "two configs and broken js in dry-run"
+
+run_review "$PR_CODE" mutate
+[ "$rc" = 0 ] || fail "$name (texto): exit=$rc, esperado 0: [$err]"
+[ "$(grep -c '^  mutate:  ' <<<"$err")" = 2 ] || fail "$name (texto): esperaba 2 líneas mutate:, stderr=[$err]"
+
+run_review "$PR_CODE" mutate --json
+[ "$rc" = 0 ] || fail "$name (--json): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg wr "$PR_DIR/stryker.config.mjs" '
+  .dry_run == true
+  and (.mutate | length == 2)
+  and (.mutate[0] | contains($wr) and contains("packages/a/src/domain/calc.ts:1-1,packages/a/src/infrastructure/repo.ts:1-1"))
+  and (.mutate[1] | contains($wr) and contains("packages/b/src/application/use.ts:1-1"))
+  and .mutated == ["packages/a/src/domain/calc.ts", "packages/a/src/infrastructure/repo.ts", "packages/b/src/application/use.ts"]
+' >/dev/null || fail "$name (--json): JSON=[$out]"
+pass "$name"
+
+# 25. mutate: mutation.json final junta los .files y .testFiles de todas las ejecuciones
+name="mutate: mutation.json final junta los .files y .testFiles de todas las ejecuciones"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 25
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "two configs for merged mutation.json"
+touch "$TMP/pm.install.stryker"
+printf '{"schemaVersion":"1","files":{"packages/a/src/domain/calc.ts":{"language":"ts","mutants":[]}},"testFiles":{"packages/a/src/domain/calc.spec.ts":{"tests":[]}}}\n' > "$TMP/pm.stryker.json.1"
+printf '{"schemaVersion":"1","files":{"packages/b/src/application/use.ts":{"language":"ts","mutants":[]}},"testFiles":{"packages/b/src/application/use.spec.ts":{"tests":[]}}}\n' > "$TMP/pm.stryker.json.2"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ -f "$PR_DIR/mutation.json" ] || fail "$name: falta $PR_DIR/mutation.json"
+jq -e '
+  (.files | keys | sort) == [
+    "packages/a/src/domain/calc.ts",
+    "packages/b/src/application/use.ts"
+  ]
+  and (.testFiles | keys | sort) == [
+    "packages/a/src/domain/calc.spec.ts",
+    "packages/b/src/application/use.spec.ts"
+  ]
+' "$PR_DIR/mutation.json" >/dev/null || fail "$name: mutation.json=[$(cat "$PR_DIR/mutation.json")]"
+pass "$name"
+fi
+
+# 26. mutate --yes con config que imprime por stdout (console.log) sigue mutando bien
+name="mutate --yes con config que imprime por stdout (console.log) sigue mutando bien"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 26
+cat > "$REPO_DIR/packages/a/stryker.config.mjs" <<'EOF'
+console.log("debug noise from stryker config");
+export default {
+  testRunner: "vitest",
+  mutate: ["packages/a/src/domain/**/*.ts"],
+};
+EOF
+git -C "$REPO_DIR" add packages/a/stryker.config.mjs
+git -C "$REPO_DIR" commit -q -m "noisy stryker config"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+commit_pr_change "change calc under noisy config"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/domain/calc.ts"]' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+fi
+
+# 27. mutate --yes aplica patrones de mutate en orden (positivo posterior re-incluye)
+name="mutate --yes aplica patrones de mutate en orden (positivo posterior re-incluye)"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 27
+mkdir -p "$REPO_DIR/packages/a/src/legacy"
+printf 'export const keep = 1;\n' > "$REPO_DIR/packages/a/src/legacy/keep.ts"
+printf 'export const drop = 1;\n' > "$REPO_DIR/packages/a/src/legacy/drop.ts"
+cat > "$REPO_DIR/packages/a/stryker.config.mjs" <<'EOF'
+export default {
+  testRunner: "vitest",
+  mutate: [
+    "packages/a/src/**/*.ts",
+    "!packages/a/src/legacy/**",
+    "packages/a/src/legacy/keep.ts",
+  ],
+};
+EOF
+git -C "$REPO_DIR" add packages/a
+git -C "$REPO_DIR" commit -q -m "ordered mutate patterns"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const keep = 2;\n' > "$PR_CODE/packages/a/src/legacy/keep.ts"
+printf 'export const drop = 2;\n' > "$PR_CODE/packages/a/src/legacy/drop.ts"
+commit_pr_change "change legacy keep and drop"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/legacy/keep.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+case "$err" in
+  *"th-review: warning: outside the mutate patterns of packages/a/stryker.config.mjs: packages/a/src/legacy/drop.ts"*) ;;
+  *) fail "$name: faltó aviso para drop.ts en stderr=[$err]" ;;
+esac
+printf '%s' "$out" | jq -e '.mutated == ["packages/a/src/legacy/keep.ts"]' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+fi
+
+# 28. mutate --yes con dos configs donde la segunda está rota sale con 1 y sin mutation.json
+name="mutate --yes con dos configs donde la segunda está rota sale con 1 y sin mutation.json"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 28
+printf 'throw new Error("broken second config");\n' > "$REPO_DIR/packages/b/stryker.config.mjs"
+git -C "$REPO_DIR" add packages/b/stryker.config.mjs
+git -C "$REPO_DIR" commit -q -m "broken config b on base"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "change both projects"
+touch "$TMP/pm.install.stryker"
+printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm.stryker.json.1"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 1 ] || fail "$name (.mjs rota): exit=$rc, esperado 1: [$err]"
+case "$err" in
+  *"th-review: failed to read stryker config: packages/b/stryker.config.mjs"*) ;;
+  *) fail "$name (.mjs rota): stderr=[$err]" ;;
+esac
+[ ! -e "$PR_DIR/mutation.json" ] || fail "$name (.mjs rota): dejó mutation.json parcial"
+
+# Variante JSON inválido en segunda config
+rm -f "$TMP/stryker.count"
+rm -f "$REPO_DIR/packages/b/stryker.config.mjs"
+printf '{invalid json\n' > "$REPO_DIR/packages/b/stryker.conf.json"
+git -C "$REPO_DIR" add -A
+git -C "$REPO_DIR" commit -q -m "broken json config b"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "change both projects (json)"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 1 ] || fail "$name (.json inválido): exit=$rc, esperado 1: [$err]"
+case "$err" in
+  *"th-review: failed to read stryker config: packages/b/stryker.conf.json"*) ;;
+  *) fail "$name (.json inválido): stderr=[$err]" ;;
+esac
+[ ! -e "$PR_DIR/mutation.json" ] || fail "$name (.json inválido): dejó mutation.json parcial"
+pass "$name"
+fi

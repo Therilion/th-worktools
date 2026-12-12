@@ -3,9 +3,11 @@
 # shellcheck disable=SC2154 # variables set by resolve_pr_worktree, resolve_base, detect_pm, read_review_conf, require_runner_deps
 
 _mutate_tmp_dir=""
+_mutate_reports_dir=""
 
 _cleanup_mutate_tmp() {
   [ -z "${_mutate_tmp_dir:-}" ] || rm -rf "$_mutate_tmp_dir"
+  [ -z "${_mutate_reports_dir:-}" ] || rm -rf "$_mutate_reports_dir"
 }
 
 # Returns 0 if path $1 is a non-test, non-.d.ts JS/TS source file.
@@ -48,13 +50,29 @@ find_stryker_config() {
   return 1
 }
 
+# Finds the closest Stryker config walking up from $2's directory to root $1 (inclusive).
+# Sets $stryker_cfg; returns 1 if none found.
+find_closest_stryker_config() {
+  local root_dir="$1" rel_path="$2" dir
+  case "$rel_path" in
+    */*) dir="$root_dir/${rel_path%/*}" ;;
+    *) dir="$root_dir" ;;
+  esac
+  while true; do
+    if find_stryker_config "$dir"; then
+      return 0
+    fi
+    [ "$dir" != "$root_dir" ] || return 1
+    dir="${dir%/*}"
+  done
+}
+
 # Collects changed new-side JS/TS line ranges from merge-base($1, HEAD)..HEAD.
-# Sets $mutate_ranges (path:start-end entries) and $mutated_files (unique paths).
+# Sets $mutate_ranges (path:start-end entries).
 collect_mutate_ranges() {
-  local base_ref="$1" ranges_raw path start end last_file="" last_skipped=""
+  local base_ref="$1" ranges_raw path start end last_skipped=""
   ranges_raw="$(diff_new_hunks "$base_ref" 0)" || exit $?
   mutate_ranges=()
-  mutated_files=()
   [ -n "$ranges_raw" ] || return 0
   while IFS=$'\t' read -r path start end; do
     [ -n "$path" ] || continue
@@ -68,10 +86,6 @@ collect_mutate_ranges() {
         continue ;;
     esac
     mutate_ranges+=("$path:$start-$end")
-    if [ "$path" != "$last_file" ]; then
-      mutated_files+=("$path")
-      last_file="$path"
-    fi
   done <<<"$ranges_raw"
 }
 
@@ -110,6 +124,154 @@ export default {
 EOF
       ;;
   esac
+}
+
+NODE_MUTATE_FILTER_JS=""
+IFS= read -r -d '' NODE_MUTATE_FILTER_JS <<'JS' || true
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const cfgPath = process.argv[1];
+const files = readFileSync(0, "utf8").split("\n").filter(Boolean);
+
+let cfg;
+if (cfgPath.endsWith(".json")) {
+  cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+} else {
+  const mod = await import(pathToFileURL(cfgPath).href);
+  cfg = mod?.default ?? mod;
+}
+
+const mutate = cfg?.mutate;
+if (!Array.isArray(mutate) || mutate.some((p) => typeof p !== "string")) {
+  writeFileSync(3, JSON.stringify({ kept: files, dropped: [] }) + "\n");
+  process.exit(0);
+}
+
+const kept = [];
+const dropped = [];
+for (const f of files) {
+  let included = false;
+  for (const raw of mutate) {
+    if (raw.startsWith("!")) {
+      const pat = raw.slice(1).replace(/^\.\//, "");
+      if (path.matchesGlob(f, pat)) included = false;
+    } else {
+      const pat = raw.replace(/^\.\//, "");
+      if (path.matchesGlob(f, pat)) included = true;
+    }
+  }
+  if (included) kept.push(f);
+  else dropped.push(f);
+}
+writeFileSync(3, JSON.stringify({ kept, dropped }) + "\n");
+JS
+
+# Filters candidate files ($2...) against config $1's mutate patterns via Node.
+# Sets $kept_files and $dropped_files arrays.
+filter_files_by_config_mutate() {
+  local cfg="$1" out="" f
+  shift
+  kept_files=()
+  dropped_files=()
+  [ $# -gt 0 ] || return 0
+  out="$(cd "$pr_code_dir" && printf '%s\n' "$@" | node --no-warnings --input-type=module -e "$NODE_MUTATE_FILTER_JS" "$cfg" 3>&1 1>/dev/null)" \
+    || die 1 "failed to read stryker config: ${cfg#"$pr_code_dir/"}"
+  printf '%s' "$out" | jq -e 'type == "object" and (.kept | type == "array") and (.dropped | type == "array")' >/dev/null 2>&1 \
+    || die 1 "failed to read stryker config: ${cfg#"$pr_code_dir/"}"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    kept_files+=("$f")
+  done < <(printf '%s' "$out" | jq -r '.kept[]')
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    dropped_files+=("$f")
+  done < <(printf '%s' "$out" | jq -r '.dropped[]')
+}
+
+# Builds $mutate_args and $mutate_cmd for $pm, $wrapper_file, $mutate_spec and optional $mutate_env.
+build_stryker_cmd() {
+  local wrapper_file="$1" mutate_spec="$2"
+  if [ "$pm" = pnpm ]; then
+    mutate_args=("$pm" exec stryker run "$wrapper_file" --reporters json --mutate "$mutate_spec" --fileLogLevel off --cleanTempDir always --allowEmpty)
+  else
+    mutate_args=("$pm" exec --no -- stryker run "$wrapper_file" --reporters json --mutate "$mutate_spec" --fileLogLevel off --cleanTempDir always --allowEmpty)
+  fi
+  if [ ${#mutate_env[@]} -gt 0 ]; then
+    mutate_cmd="${mutate_env[*]} ${mutate_args[*]}"
+  else
+    mutate_cmd="${mutate_args[*]}"
+  fi
+}
+
+# Prints summary JSON ($1) to stdout if $2=1, or human summary + survivors to stderr with log $3.
+emit_mutation_summary() {
+  local summary_json="$1" json_mode="$2" log_file="$3"
+  if [ "$json_mode" = 1 ]; then
+    printf '%s\n' "$summary_json"
+  else
+    printf '%s' "$summary_json" | jq -r --arg log "$log_file" '
+      "th-review: mutation score \(if .score == null then "n/a" else "\(.score)%" end) (killed \(.killed), survived \(.survived), no coverage \(.no_coverage), timeout \(.timeout)); log: \($log)",
+      (.survivors[] | "  \(.file):\(.line) \(.mutator) -> \(.replacement // "" | tostring | gsub("\\s+"; " "))")
+    ' >&2
+  fi
+}
+
+# Populates $cfg_files (and $mutate_spec with all ranges) for config $1 from $matched_cfgs/$matched_ranges.
+collect_cfg_entries() {
+  local target_cfg="$1" j path last_f=""
+  cfg_files=()
+  mutate_spec=""
+  for ((j = 0; j < ${#matched_cfgs[@]}; j++)); do
+    [ "${matched_cfgs[$j]}" = "$target_cfg" ] || continue
+    mutate_spec="${mutate_spec:+$mutate_spec,}${matched_ranges[$j]}"
+    path="${matched_ranges[$j]%:*}"
+    if [ "$path" != "$last_f" ]; then
+      cfg_files+=("$path")
+      last_f="$path"
+    fi
+  done
+}
+
+# Groups $mutate_ranges by closest Stryker config.
+# Sets $group_cfgs (sorted unique config paths), $matched_cfgs and $matched_ranges.
+# Exits 4 if no range has a config; warns once per skipped file if at least one config matched.
+group_ranges_by_config() {
+  local r path last_file="" last_cfg="" stryker_cfg=""
+  local no_cfg_files=() f c
+  matched_cfgs=()
+  matched_ranges=()
+  group_cfgs=()
+
+  for r in "${mutate_ranges[@]}"; do
+    path="${r%:*}"
+    if [ "$path" != "$last_file" ]; then
+      last_file="$path"
+      stryker_cfg=""
+      if find_closest_stryker_config "$pr_code_dir" "$path"; then
+        last_cfg="$stryker_cfg"
+      else
+        last_cfg=""
+        no_cfg_files+=("$path")
+      fi
+    fi
+    if [ -n "$last_cfg" ]; then
+      matched_cfgs+=("$last_cfg")
+      matched_ranges+=("$r")
+    fi
+  done
+
+  [ ${#matched_cfgs[@]} -gt 0 ] || die 4 "stryker is not configured in this repo"
+
+  for f in ${no_cfg_files[@]+"${no_cfg_files[@]}"}; do
+    echo "th-review: warning: no stryker config for $f; skipped" >&2
+  done
+
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    group_cfgs+=("$c")
+  done < <(printf '%s\n' "${matched_cfgs[@]}" | LC_ALL=C sort -u)
 }
 
 # Summarizes Stryker report $1 (stripping $2 prefix from file keys, using $3 mutated array) into one JSON object.
@@ -165,9 +327,7 @@ review_mutate() {
   detect_pm "$pr_code_dir"
   [ -n "$pm" ] || die 4 "no supported lockfile (pnpm-lock.yaml or package-lock.json)"
 
-  local stryker_cfg=""
   has_stryker_dep "$pr_code_dir" || die 4 "stryker is not configured in this repo"
-  find_stryker_config "$pr_code_dir" || die 4 "stryker is not configured in this repo"
 
   # shellcheck disable=SC2034 # base_name and base_sha are set by resolve_base
   local base="" base_name="" base_sha=""
@@ -177,7 +337,7 @@ review_mutate() {
   local prefix_bin=""
   require_runner_deps
 
-  local mutate_ranges=() mutated_files=()
+  local mutate_ranges=()
   collect_mutate_ranges "refs/remotes/$base"
 
   if [ ${#mutate_ranges[@]} -eq 0 ]; then
@@ -189,41 +349,37 @@ review_mutate() {
     return 0
   fi
 
-  local mutate_spec="" r
-  for r in "${mutate_ranges[@]}"; do
-    mutate_spec="${mutate_spec:+$mutate_spec,}$r"
-  done
+  local matched_cfgs=() matched_ranges=() group_cfgs=()
+  group_ranges_by_config
 
   local log_file="$pr_dir/mutation.log"
   local wrapper_file="$pr_dir/stryker.config.mjs"
   local mutation_file="$pr_dir/mutation.json"
   local install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
 
-  local mutate_env=() mutate_args=()
+  local mutate_env=() mutate_args=() mutate_cmd=""
   if [ -f "$pr_code_dir/nx.json" ]; then
     mutate_env=(NX_NO_CLOUD=true NX_DAEMON=false)
   fi
-  if [ "$pm" = pnpm ]; then
-    mutate_args=("$pm" exec stryker run "$wrapper_file" --reporters json --mutate "$mutate_spec" --fileLogLevel off --cleanTempDir always --allowEmpty)
-  else
-    mutate_args=("$pm" exec --no -- stryker run "$wrapper_file" --reporters json --mutate "$mutate_spec" --fileLogLevel off --cleanTempDir always --allowEmpty)
-  fi
 
-  local mutate_cmd
-  if [ ${#mutate_env[@]} -gt 0 ]; then
-    mutate_cmd="${mutate_env[*]} ${mutate_args[*]}"
-  else
-    mutate_cmd="${mutate_args[*]}"
-  fi
-
-  local mutated_json
-  mutated_json="$(printf '%s\n' "${mutated_files[@]}" | jq -R . | jq -s .)"
+  local cfg j path mutate_spec
+  local candidate_files=() dry_cmds=() cfg_files=()
 
   if [ "$yes" = 0 ]; then
+    for cfg in "${group_cfgs[@]}"; do
+      collect_cfg_entries "$cfg"
+      candidate_files+=("${cfg_files[@]}")
+      build_stryker_cmd "$wrapper_file" "$mutate_spec"
+      dry_cmds+=("$mutate_cmd")
+    done
+
     if [ "$json" = 1 ]; then
+      local dry_cmds_json mutated_json
+      dry_cmds_json="$(printf '%s\n' "${dry_cmds[@]}" | jq -R . | jq -s .)"
+      mutated_json="$(printf '%s\n' "${candidate_files[@]}" | jq -R . | jq -s .)"
       jq -n \
         --arg install "$install_cmd" \
-        --arg mutate "$mutate_cmd" \
+        --argjson mutate "$dry_cmds_json" \
         --arg log "$log_file" \
         --argjson mutated "$mutated_json" \
         '{dry_run: true, install: $install, mutate: $mutate, log: $log, mutated: $mutated}'
@@ -231,53 +387,114 @@ review_mutate() {
       {
         echo "th-review: dry-run (pass --yes to run the PR's code)"
         echo "  install: $install_cmd"
-        echo "  mutate:  $mutate_cmd"
+        for mutate_cmd in "${dry_cmds[@]}"; do
+          echo "  mutate:  $mutate_cmd"
+        done
         echo "  log:     $log_file"
       } >&2
     fi
     return 0
   fi
 
-  local stryker_rc=0
+  command -v node >/dev/null || die 3 "missing dependency: node"
+  node -e 'process.exit(typeof require("node:path").matchesGlob === "function" ? 0 : 1)' >/dev/null 2>&1 \
+    || die 3 "node >= 22.5 is required (path.matchesGlob)"
+
   rm -f "$mutation_file"
   install_deps "$log_file"
 
   { [ -f "$pr_code_dir/node_modules/.bin/stryker" ] && [ -x "$pr_code_dir/node_modules/.bin/stryker" ]; } || die 4 "stryker is not installed in this repo (node_modules/.bin/stryker)"
 
-  write_stryker_wrapper "$wrapper_file" "$stryker_cfg"
-
   _mutate_tmp_dir="$pr_code_dir/.stryker-tmp"
+  _mutate_reports_dir="$(mktemp -d "${TMPDIR:-/tmp}/th-mutate.XXXXXX")" || die 1 "cannot create temporary directory"
   trap '_cleanup_mutate_tmp' EXIT
   trap '_cleanup_mutate_tmp; exit 130' INT
   trap '_cleanup_mutate_tmp; exit 143' TERM
 
-  echo "th-review: running stryker ($mutate_cmd)" >&2
-  if [ ${#mutate_env[@]} -gt 0 ]; then
-    (cd "$pr_code_dir" && env "${mutate_env[@]}" "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
-  else
-    (cd "$pr_code_dir" && "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
+  local kept_files=() dropped_files=() executed_files=() report_files=()
+  local dropped_list keep stryker_rc run_idx=0 kf tmp_report
+
+  for cfg in "${group_cfgs[@]}"; do
+    collect_cfg_entries "$cfg"
+
+    filter_files_by_config_mutate "$cfg" "${cfg_files[@]}"
+    if [ ${#dropped_files[@]} -gt 0 ]; then
+      dropped_list=""
+      for path in "${dropped_files[@]}"; do
+        dropped_list="${dropped_list:+$dropped_list, }$path"
+      done
+      echo "th-review: warning: outside the mutate patterns of ${cfg#"$pr_code_dir/"}: $dropped_list" >&2
+    fi
+    [ ${#kept_files[@]} -gt 0 ] || continue
+
+    mutate_spec=""
+    for ((j = 0; j < ${#matched_cfgs[@]}; j++)); do
+      [ "${matched_cfgs[$j]}" = "$cfg" ] || continue
+      path="${matched_ranges[$j]%:*}"
+      keep=0
+      for kf in "${kept_files[@]}"; do
+        if [ "$path" = "$kf" ]; then
+          keep=1
+          break
+        fi
+      done
+      [ "$keep" = 1 ] && mutate_spec="${mutate_spec:+$mutate_spec,}${matched_ranges[$j]}"
+    done
+
+    executed_files+=("${kept_files[@]}")
+    build_stryker_cmd "$wrapper_file" "$mutate_spec"
+    write_stryker_wrapper "$wrapper_file" "$cfg"
+
+    stryker_rc=0
+    echo "th-review: running stryker ($mutate_cmd)" >&2
+    if [ ${#mutate_env[@]} -gt 0 ]; then
+      (cd "$pr_code_dir" && env "${mutate_env[@]}" "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
+    else
+      (cd "$pr_code_dir" && "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
+    fi
+
+    if [ "$stryker_rc" -ne 0 ] || [ ! -f "$mutation_file" ] || [ ! -r "$mutation_file" ] || ! jq -e 'type == "object"' "$mutation_file" >/dev/null 2>&1; then
+      rm -f "$mutation_file"
+      tail -n 20 "$log_file" >&2 || true
+      die 1 "stryker failed (exit $stryker_rc); see $log_file"
+    fi
+
+    run_idx=$((run_idx + 1))
+    tmp_report="$_mutate_reports_dir/$run_idx.json"
+    { cp "$mutation_file" "$tmp_report" && rm -f "$mutation_file"; } || { rm -f "$mutation_file"; die 1 "failed to save mutation report"; }
+    report_files+=("$tmp_report")
+  done
+
+  if [ ${#executed_files[@]} -eq 0 ]; then
+    _cleanup_mutate_tmp
+    _mutate_tmp_dir=""
+    _mutate_reports_dir=""
+    trap - EXIT INT TERM
+
+    warn_new_files "install or stryker"
+    local empty_summary
+    empty_summary="$(jq -n '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, mutated: [], survivors: []}')"
+    emit_mutation_summary "$empty_summary" "$json" "$log_file"
+    return 0
   fi
+
+  local merged_tmp
+  merged_tmp="$(mktemp "${mutation_file}.XXXXXX")" || die 1 "cannot create temporary file for mutation.json"
+  if ! jq -s '(.[0] // {}) + {files: (map(.files // {}) | add // {})} + (if any(.[]; has("testFiles")) then {testFiles: (map(.testFiles // {}) | add // {})} else {} end)' "${report_files[@]}" > "$merged_tmp"; then
+    rm -f "$merged_tmp"
+    die 1 "failed to merge mutation reports"
+  fi
+  mv -f "$merged_tmp" "$mutation_file" || { rm -f "$merged_tmp"; die 1 "cannot replace $mutation_file"; }
 
   _cleanup_mutate_tmp
   _mutate_tmp_dir=""
+  _mutate_reports_dir=""
   trap - EXIT INT TERM
 
-  if [ "$stryker_rc" -ne 0 ] || [ ! -f "$mutation_file" ] || [ ! -r "$mutation_file" ] || ! jq -e 'type == "object"' "$mutation_file" >/dev/null 2>&1; then
-    tail -n 20 "$log_file" >&2 || true
-    die 1 "stryker failed (exit $stryker_rc); see $log_file"
-  fi
-
-  local summary_json
-  summary_json="$(summarize_mutation_json "$mutation_file" "$pr_code_dir/" "$mutated_json")" || die 1 "failed to parse $mutation_file"
+  local executed_mutated_json summary_json
+  executed_mutated_json="$(printf '%s\n' "${executed_files[@]}" | jq -R . | jq -s .)"
+  summary_json="$(summarize_mutation_json "$mutation_file" "$pr_code_dir/" "$executed_mutated_json")" || die 1 "failed to parse $mutation_file"
 
   warn_new_files "install or stryker"
-
-  if [ "$json" = 1 ]; then
-    printf '%s\n' "$summary_json"
-  else
-    printf '%s' "$summary_json" | jq -r --arg log "$log_file" '
-      "th-review: mutation score \(if .score == null then "n/a" else "\(.score)%" end) (killed \(.killed), survived \(.survived), no coverage \(.no_coverage), timeout \(.timeout)); log: \($log)",
-      (.survivors[] | "  \(.file):\(.line) \(.mutator) -> \(.replacement // "" | tostring | gsub("\\s+"; " "))")
-    ' >&2
-  fi
+  emit_mutation_summary "$summary_json" "$json" "$log_file"
 }
