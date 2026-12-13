@@ -334,10 +334,10 @@ run "$O" index --budget 1
 [ "$(printf '%s\n' "$out" | cut -d' ' -f1)" = "$(printf 'api.v2/\napi/\ndocs-v2/\ndocs/')" ] || fail "$name: texto: [$out]"
 pass "$name"
 
-name="el JSON sale con las claves en el orden del contrato: root, path, budget, grouped, docs, groups"
+name="el JSON sale con las claves en el orden del contrato: root, path, budget, grouped, docs, groups, sources"
 for b in 0 1 60; do
   run "$G" index --budget "$b" --json
-  [ "$(printf '%s' "$out" | jq -c 'keys_unsorted')" = '["root","path","budget","grouped","docs","groups"]' ] ||
+  [ "$(printf '%s' "$out" | jq -c 'keys_unsorted')" = '["root","path","budget","grouped","docs","groups","sources"]' ] ||
     fail "$name: (--budget $b) claves: [$(printf '%s' "$out" | jq -c 'keys_unsorted')]"
 done
 pass "$name"

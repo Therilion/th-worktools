@@ -11,35 +11,83 @@ bad_arg() {
   esac
 }
 
-# Reads the user's ctx.conf into $CTX_EXCLUDE: one find test per 'exclude' line (a name prunes that directory at any depth, a path prunes only ./<path>).
+# Reads the user's ctx.conf into $CTX_EXCLUDE: one find test per 'exclude' line (a name prunes that directory at any depth, a path prunes only ./<path>),
+# and into $CTX_DOCS: one "<line>\t<owner>/<repo>\t<dir>" entry per 'docs' line (resolve_docs keeps the ones for this repo).
 # Parsed line by line, never sourced; '#' and empty lines are ignored, CRLF is tolerated; a bad line exits 4. No file: nothing excluded.
 read_ctx_conf() {
-  local conf="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/ctx.conf" line action p extra n=0
-  CTX_EXCLUDE=()
-  [ -e "$conf" ] || return 0
-  { [ -f "$conf" ] && [ -r "$conf" ]; } || die 4 "cannot read $conf"
+  local line action p q extra n=0
+  CTX_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/ctx.conf"
+  CTX_EXCLUDE=() CTX_DOCS=()
+  [ -e "$CTX_CONF" ] || return 0
+  { [ -f "$CTX_CONF" ] && [ -r "$CTX_CONF" ]; } || die 4 "cannot read $CTX_CONF"
   # the last line may lack a newline
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     line="${line%$'\r'}"
-    action="" p="" extra=""
-    read -r action p extra <<<"$line"
+    action="" p="" q="" extra=""
+    read -r action p q extra <<<"$line"
     case "$action" in
       ""|"#"*) continue ;;
       exclude) ;;
-      *) die 4 "$conf:$n: unknown action '$action' (only 'exclude' is supported)" ;;
+      docs)
+        { [ -n "$q" ] && [ -z "$extra" ] && repo_slug_ok "$p"; } || die 4 "$CTX_CONF:$n: expected 'docs <owner>/<repo> <dir>'"
+        case "$q" in /*|\~/*) ;; *) die 4 "$CTX_CONF:$n: docs dir must be absolute or start with '~/': $q" ;; esac
+        # one trailing slash is allowed; rows, groups and --path all use the dir as written, so it must already be normalized
+        case "${q%/}/" in *//*|*/./*|*/../*) die 4 "$CTX_CONF:$n: docs dir must not contain '.', '..' or empty segments: $q" ;; esac
+        CTX_DOCS+=( "$n"$'\t'"$p"$'\t'"$q" )
+        continue ;;
+      *) die 4 "$CTX_CONF:$n: unknown action '$action' (only 'exclude' and 'docs' are supported)" ;;
     esac
-    { [ -n "$p" ] && [ -z "$extra" ]; } || die 4 "$conf:$n: expected 'exclude <dir>'"
+    { [ -n "$p" ] && [ -z "$q" ]; } || die 4 "$CTX_CONF:$n: expected 'exclude <dir>'"
     # wrapping in slashes catches absolute paths, '.', '..', empty segments and a trailing slash in one pattern
     case "/$p/" in
-      //*|*//*|*/./*|*/../*) die 4 "$conf:$n: exclude must be a directory name or a path relative to the repo root, without '.', '..' or empty segments and without a trailing slash: $p" ;;
+      //*|*//*|*/./*|*/../*) die 4 "$CTX_CONF:$n: exclude must be a directory name or a path relative to the repo root, without '.', '..' or empty segments and without a trailing slash: $p" ;;
     esac
     case "$p" in
-      *[*?[]*) die 4 "$conf:$n: globs are not supported: $p" ;;
+      *[*?[]*) die 4 "$CTX_CONF:$n: globs are not supported: $p" ;;
       */*) CTX_EXCLUDE+=( -o -path "./$p" ) ;;
       *) CTX_EXCLUDE+=( -o -name "$p" ) ;;
     esac
-  done < "$conf"
+  done < "$CTX_CONF"
+}
+
+# True when $1 is an <owner>/<repo> as th-wt accepts it from the origin URL: two or more segments, none empty, '.' or '..', no ':' or '@'.
+repo_slug_ok() {
+  case "/$1/" in
+    *[:@]*|*//*|*/./*|*/../*) return 1 ;;
+    /*/*/) return 0 ;;
+  esac
+  return 1
+}
+
+# Sets $DOCS_DIR (as written, '~/' expanded, no trailing '/') and $DOCS_CANON from the 'docs' lines for this repo's origin (same parsing as th-wt), in ctx.conf order.
+# A missing dir warns and is skipped, a repeated canonical dir is dropped, one outside $HOME or containing the repo exits 4. No origin or an unsupported URL: none. Needs $root.
+resolve_docs() {
+  local url repo e n r raw d c i
+  DOCS_DIR=() DOCS_CANON=()
+  [ "${#CTX_DOCS[@]}" -gt 0 ] || return 0
+  url="$(git -C "$root" config --get remote.origin.url)" || return 0
+  repo="$(printf '%s' "$url" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
+  repo_slug_ok "$repo" || return 0
+  for e in "${CTX_DOCS[@]}"; do
+    IFS=$'\t' read -r n r raw <<<"$e"
+    [ "$r" = "$repo" ] || continue
+    case "$raw" in \~/*) d="$HOME/${raw#\~/}" ;; *) d="$raw" ;; esac
+    d="${d%/}"
+    d="${d:-/}"
+    if [ ! -d "$d" ] || ! c="$(cd -P "$d" 2>/dev/null && pwd)"; then
+      echo "th-ctx: warning: docs dir not found: $raw" >&2
+      continue
+    fi
+    if ! target_allowed "$c"; then
+      [ "$target_why" != repo ] || die 4 "$CTX_CONF:$n: docs dir must not contain the repo: $raw"
+      die 4 "$CTX_CONF:$n: docs dir must be inside \$HOME: $raw"
+    fi
+    i=0
+    while [ "$i" -lt "${#DOCS_CANON[@]}" ] && [ "${DOCS_CANON[$i]}" != "$c" ]; do i=$((i + 1)); done
+    [ "$i" = "${#DOCS_CANON[@]}" ] || continue
+    DOCS_DIR+=( "$d" ) DOCS_CANON+=( "$c" )
+  done
 }
 
 # Sets $root to the top level of the current repo or worktree.
@@ -49,13 +97,10 @@ resolve_root() {
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 }
 
-# Validates --path $1 against $root: relative, no '..' segment, an existing directory. Prints it normalized: no leading './', no '//' or '/./', no trailing '/' ('.' for the root).
+# Validates the relative --path $1 against $root: no '..' segment, an existing directory. Prints it normalized: no leading './', no '//' or '/./', no trailing '/' ('.' for the root).
 check_path() {
-  local p="$1" l
-  case "$p" in
-    /*) die 4 "--path must be relative to the repo root: $1" ;;
-  esac
-  p="$(normalize_path "$p")"
+  local p l
+  p="$(normalize_path "$1")"
   case "/$p/" in
     */../*) die 4 "--path must not contain '..': $1" ;;
   esac
@@ -73,6 +118,28 @@ check_path() {
   fi
   [ -d "$root/$p" ] || die 4 "--path is not a directory in the repo: $1"
   printf '%s\n' "$p"
+}
+
+# Validates the absolute --path $1: a directory that is, canonically, a declared docs dir of this repo or inside one. Sets $path (normalized),
+# $abs_dir (that docs dir as declared), $abs_canon (its canonical path) and $abs_sub (./<subpath> under $abs_canon, '.' for itself).
+check_abs_path() {
+  local p c="" i=0 dc
+  p="$(normalize_path "$1")"
+  [ "$p" != . ] || p=/
+  case "/$p/" in */../*) die 4 "--path must be relative to the repo root or inside a declared docs dir: $1" ;; esac
+  if [ -d "$p" ]; then c="$(cd -P "$p" 2>/dev/null && pwd)" || c=""; fi
+  while [ "$i" -lt "${#DOCS_DIR[@]}" ]; do
+    dc="${DOCS_CANON[$i]}"
+    if [ -n "$c" ]; then
+      # shellcheck disable=SC2034 # read by ctx_index
+      case "$c/" in "$dc"/*) path="$p" abs_dir="${DOCS_DIR[$i]}" abs_canon="$dc" abs_sub=".${c#"$dc"}"; return 0 ;; esac
+    else
+      # shortcut: what is not a directory cannot be resolved, so it is compared as written against the dir as declared and as canonical
+      case "$p/" in "${DOCS_DIR[$i]}"/*|"$dc"/*) die 4 "--path is not a directory: $1" ;; esac
+    fi
+    i=$((i + 1))
+  done
+  die 4 "--path must be relative to the repo root or inside a declared docs dir: $1"
 }
 
 normalize_path() {
@@ -125,25 +192,30 @@ link_target() {
 }
 
 # True when the canonical target $1 is strictly inside the canonical $HOME and is neither the repo root nor an ancestor of it. Needs $root.
+# On failure $target_why says which rule failed: home or repo.
 target_allowed() {
   local h
+  target_why=home
   h="$(cd -P "${HOME:-/nonexistent}" 2>/dev/null && pwd)" || return 1
   [ -n "$h" ] && [ "$h" != / ] || return 1
   case "$1" in "$h"/?*) ;; *) return 1 ;; esac
+  target_why=repo
   case "$root/" in "$1"/*) return 1 ;; esac
   return 0
 }
 
 # The one rule for following a symlink, used by the walk and by --path. $1 is the link's path relative to the repo root (it must exist as a directory or a file).
 # Returns 0 if it may be followed. Otherwise returns 1 and sets $link_why: nested (its parent belongs to another git repo: a wiki clone, a submodule),
-# tracked (committed in this repo), unresolved (broken, or its target cannot be entered), target (not under $HOME, or it contains the repo).
+# tracked (committed in this repo), unresolved (broken, or its target cannot be entered), target (not under $HOME, or it contains the repo). $link_dest is the canonical target.
 link_verdict() {
   local rel="${1#./}" top t
-  link_why=""
+  link_why="" link_dest=""
   top="$(git -C "$(dirname "$root/$rel")" rev-parse --show-toplevel 2>/dev/null)" || top=""
   if [ "$top" != "$root" ]; then link_why=nested; return 1; fi
   if is_tracked_link "$rel"; then link_why=tracked; return 1; fi
   t="$(link_target "$root/$rel")" || { link_why=unresolved; return 1; }
+  # shellcheck disable=SC2034 # read by ctx_follow_link
+  link_dest="$t"
   if ! target_allowed "$t"; then link_why=target; return 1; fi
   return 0
 }

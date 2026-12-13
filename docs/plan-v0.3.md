@@ -328,6 +328,16 @@ exclude notas-locales
 - **Errores** (`4`, con `th-ctx: <ctx.conf>:<línea>: <motivo>`): `expected 'docs <owner>/<repo> <dir>'`, `<dir>` relativa, fuera de `$HOME` o que contiene el repo. Un `<dir>` que no existe: aviso por stderr (`th-ctx: warning: docs dir not found: <dir>`) y se sigue, porque puede ser un clon que aún no existe en esa máquina.
 - `exclude` se aplica también dentro de estos directorios.
 
+Decisiones cerradas al implementarlo (decidido en la historia 4):
+
+- **Validación:** el formato (3 campos, `<owner>/<repo>` válido), la `<dir>` relativa y la `<dir>` con segmentos `.`, `..` o vacíos (`docs dir must not contain '.', '..' or empty segments: <dir>`, tras quitar una `/` final) se validan en todas las líneas `docs`; la existencia, `$HOME` y «contiene el repo» solo en las del repo actual (sobre la ruta canónica). Dos líneas del repo con el mismo directorio canónico: la segunda se ignora.
+- **Sin `origin`** o con una URL no soportada: las líneas `docs` se ignoran en silencio (`sources: []`).
+- **`exclude` dentro de `<dir>`:** un nombre poda en cualquier nivel; una ruta se interpreta relativa a `<dir>`, como relativa a la raíz del repo.
+- **`sources[].docs`:** los documentos indexados desde ese `<dir>`, antes de filtrar por `--changed` y de agrupar o recortar; `0` si no se recorrió por duplicado.
+- **Duplicados (generaliza la regla de arriba):** desde la raíz, un `<dir>` no se recorre y sale en `sources` con `docs: 0` si su canónico es igual a o está dentro de la raíz del repo (el ejemplo de arriba: la `.wiki` clonada dentro del checkout principal), del destino de un symlink seguido o de otro `<dir>` declarado (el de fuera se recorre). El caso inverso (un symlink seguido cuyo destino está dentro de un `<dir>` declarado) puede dar duplicados: se acepta.
+- **`--path` relativo:** solo el repo, como en v0.2 (`sources: []`). **Absoluto:** permitido solo dentro de (o igual a) un `<dir>` existente del repo actual; indexa solo ese directorio. Cualquier otro absoluto sale con `4` (`--path must be relative to the repo root or inside a declared docs dir: <p>`).
+- **Agrupación:** sin `--changed` y desde la raíz, los documentos de cada `<dir>` se agrupan en una sola fila por `<dir>` (`<dir>/` absoluto); con `--path` absoluto, por primer nivel bajo ese `--path`, como en v0.2.
+
 ### 8.2 Clave del ticket en la documentación
 
 Los documentos de diseño hablan en conceptos y no citan rutas, así que `--changed` no los encuentra. La clave del ticket ayuda a encontrarlos, pero es una pista, no una garantía (ver **Límites**).

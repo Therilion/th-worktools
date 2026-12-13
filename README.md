@@ -138,7 +138,7 @@ Genera al vuelo un índice de la documentación Markdown del repo (`*.md` y `*.m
 
 Con `--changed` (y `--base <rama>` opcional), lista solo los documentos modificados en la rama o que mencionan archivos cambiados frente a la base local, ordenados por relevancia.
 
-Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, poda directorios como `.git`, `node_modules`, `dist` o `.cursor` y nunca indexa archivos `.env*`. Puedes excluir más carpetas en todos tus repos con líneas `exclude <dir>` en `~/.config/th-worktools/ctx.conf` (ejemplo en [`examples/config/ctx.conf`](examples/config/ctx.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-repo-context`, sin `disable-model-invocation` para que el modelo pueda invocarlo solo) o desde la terminal con `th-ctx index`.
+Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, poda directorios como `.git`, `node_modules`, `dist` o `.cursor` y nunca indexa archivos `.env*`. Puedes excluir más carpetas en todos tus repos con líneas `exclude <dir>` en `~/.config/th-worktools/ctx.conf` y declarar documentación que vive fuera del repo (p. ej. una wiki clonada aparte) con líneas `docs <owner>/<repo> <dir>`, que se indexan también en un worktree de PR (ejemplo en [`examples/config/ctx.conf`](examples/config/ctx.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-repo-context`, sin `disable-model-invocation` para que el modelo pueda invocarlo solo) o desde la terminal con `th-ctx index`.
 
 La referencia completa (extracción, salida `--json` y códigos de salida) está en [`docs/th-repo-context.md`](docs/th-repo-context.md).
 

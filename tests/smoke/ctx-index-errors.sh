@@ -65,6 +65,8 @@ for p in $BAD_PATHS; do
   IFS='|'
 done
 IFS="$old_ifs"
+run "$FIX" index --path /nonexistent-abs
+[ "$err" = "th-ctx: --path must be relative to the repo root or inside a declared docs dir: /nonexistent-abs" ] || fail "$name: mensaje del absoluto: [$err]"
 pass "$name"
 
 name="flag desconocido, subcomando desconocido, sin subcomando o argumento sobrante → exit 2 con el uso por stderr"
