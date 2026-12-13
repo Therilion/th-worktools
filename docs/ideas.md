@@ -71,3 +71,5 @@ Ideas que quedan fuera de la versión en curso.
 - `th-review test`: incluir otros objetivos Nx como `typecheck` y `lint` (`-t typecheck,lint,test`).
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
 - `th-review test`: elegir proyectos a mano con `nx run-many --projects` (no hace falta: `affected` ya los calcula).
+- `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
+- `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
