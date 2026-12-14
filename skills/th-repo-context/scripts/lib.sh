@@ -72,7 +72,7 @@ resolve_docs() {
   for e in "${CTX_DOCS[@]}"; do
     IFS=$'\t' read -r n r raw <<<"$e"
     [ "$r" = "$repo" ] || continue
-    case "$raw" in \~/*) d="$HOME/${raw#\~/}" ;; *) d="$raw" ;; esac
+    case "$raw" in \~/*) d="${HOME%/}/${raw#\~/}" ;; *) d="$raw" ;; esac
     d="${d%/}"
     d="${d:-/}"
     if [ ! -d "$d" ] || ! c="$(cd -P "$d" 2>/dev/null && pwd)"; then

@@ -130,8 +130,8 @@ CTX_JQ_GROUP="$CTX_JQ_DOC"'def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | ma
   if $b == 0 or cost($d; []) <= $b then {grouped: false, docs: $d, groups: [], warn: ""}
   else
     [$d[] | select(sub | contains("/") | not)] as $direct
-    # from the root, a declared docs dir (absolute paths) is one group of its own
-    | def key: if $path == "." and (.path | startswith("/")) then .path as $p | first($sources[] | select(.docs > 0) | .dir + "/" | select(. as $s | $p | startswith($s)))
+    # from the root, a declared docs dir (absolute paths) is one group of its own; the longest one wins, since a nested symlinked one is walked on its own
+    | def key: if $path == "." and (.path | startswith("/")) then .path as $p | [$sources[] | select(.docs > 0) | .dir + "/" | select(. as $s | $p | startswith($s))] | max_by(length)
         else $pre + (sub | split("/")[0]) + "/" end;
     [$d[] | select(sub | contains("/"))] | group_by(key)
     | map({path: (.[0] | key), docs: length, tokens: (map(.tokens) | add)}) | sort_by(.path) as $g

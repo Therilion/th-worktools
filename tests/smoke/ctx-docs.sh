@@ -238,3 +238,51 @@ printf '%s' "$out" | jq -e --arg W "$W" '
   and .sources == [{dir: ($W + "/a"), docs: 0}]' >/dev/null || fail "$name: [$out]"
 rm "$D/.wiki"
 pass "$name"
+
+name="dir declarado dentro de otro pero symlink a una carpeta de fuera: cada doc una vez, un grupo por dir y --path a él lista su doc"
+S="$HOME/s"
+mkdir -p "$S/a" "$S/ext"
+printf '# Uno\n\nTexto.\n' >"$S/a/1.md"
+printf '# Ext\n\nTexto.\n' >"$S/ext/e.md"
+ln -s "$S/ext" "$S/a/sub"
+printf 'docs acme/demo ~/s/a\ndocs acme/demo ~/s/a/sub\n' >"$CONF"
+run "$D" index --budget 0 --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc: [$err]"
+printf '%s' "$out" | jq -e --arg S "$S" '
+  (.docs | map(.path)) == ["README.md", "docs/guia.md", ($S + "/a/1.md"), ($S + "/a/sub/e.md")]
+  and .sources == [{dir: ($S + "/a"), docs: 1}, {dir: ($S + "/a/sub"), docs: 1}]' >/dev/null || fail "$name: [$out]"
+run "$D" index --budget 1 --json
+printf '%s' "$out" | jq -e --arg S "$S" '[.groups[] | select(.path | startswith($S)) | [.path, .docs]] == [[($S + "/a/"), 1], [($S + "/a/sub/"), 1]]' >/dev/null \
+  || fail "$name: (--budget 1) [$out]"
+run "$D" index --path "$S/a/sub" --json
+printf '%s' "$out" | jq -e --arg S "$S" '(.docs | map(.path)) == [$S + "/a/sub/e.md"]' >/dev/null || fail "$name: (--path) [$err] [$out]"
+pass "$name"
+
+name="con HOME acabado en / ni path ni sources[].dir (ni las rutas de los docs) llevan //"
+printf 'docs acme/demo ~/wikis/demo\n' >"$CONF"
+rc=0
+out="$(cd "$D" && HOME="$HOME/" "$CTX" index --json 2>"$TMP/ctx-err")" || rc=$?
+err="$(cat "$TMP/ctx-err")"
+check '(.sources | length) == 1 and ([.path, .sources[].dir, .docs[].path] | any(contains("//")) | not)'
+pass "$name"
+
+name="--path absoluto: por un symlink que sale del dir declarado o con .. → 4 fuera de los dirs; a un archivo o a algo inexistente → 4 no es un directorio"
+# expect4 <--path> <mensaje sin la ruta>
+expect4() {
+  run "$D" index --path "$1" --json
+  [ "$rc" = 4 ] || fail "$name: (--path $1) exit=$rc: [$err]"
+  [ "$err" = "th-ctx: $2: $1" ] || fail "$name: (--path $1) stderr: [$err]"
+  [ -z "$out" ] || fail "$name: (--path $1) stdout: [$out]"
+}
+expect4 "$WIKI/enlace" "--path must be relative to the repo root or inside a declared docs dir"
+expect4 "$WIKI/guia/../../otra" "--path must be relative to the repo root or inside a declared docs dir"
+expect4 "$WIKI/a.md" "--path is not a directory"
+expect4 "$WIKI/nope" "--path is not a directory"
+pass "$name"
+
+name="dos líneas docs al mismo dir canónico (la segunda por un alias symlink): docs una vez con la ruta de la primera y sources solo con ella"
+ln -s "$WIKI" "$HOME/alias"
+printf 'docs acme/demo ~/wikis/demo\ndocs acme/demo ~/alias\n' >"$CONF"
+run "$D" index --json
+check '(.docs | map(.path)) == ["README.md", "docs/guia.md"] + $wd and .sources == [{dir: $w, docs: 5}]'
+pass "$name"
