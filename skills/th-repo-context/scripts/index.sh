@@ -130,11 +130,14 @@ CTX_JQ_GROUP="$CTX_JQ_DOC"'def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | ma
   if $b == 0 or cost($d; []) <= $b then {grouped: false, docs: $d, groups: [], warn: ""}
   else
     [$d[] | select(sub | contains("/") | not)] as $direct
-    | [$d[] | select(sub | contains("/"))] | group_by(sub | split("/")[0])
-    | map({path: ($pre + (.[0] | sub | split("/")[0]) + "/"), docs: length, tokens: (map(.tokens) | add)}) | sort_by(.path) as $g
+    # from the root, a declared docs dir (absolute paths) is one group of its own; the longest one wins, since a nested symlinked one is walked on its own
+    | def key: if $path == "." and (.path | startswith("/")) then .path as $p | [$sources[] | select(.docs > 0) | .dir + "/" | select(. as $s | $p | startswith($s))] | max_by(length)
+        else $pre + (sub | split("/")[0]) + "/" end;
+    [$d[] | select(sub | contains("/"))] | group_by(key)
+    | map({path: (.[0] | key), docs: length, tokens: (map(.tokens) | add)}) | sort_by(.path) as $g
     | if $g == [] then {grouped: false, docs: $d, groups: [], warn: "flat"}
       else {grouped: true, docs: $direct, groups: $g, warn: (if cost($direct; $g) > $b then "grouped" else "" end)} end
-  end | {root: $root, path: $path, budget: $b} + .'
+  end | {root: $root, path: $path, budget: $b} + . + {sources: $sources}'
 
 # --changed (plan §7): only the docs related to the changes, never grouped; over budget the end of the sorted list is cut ($n rows fit, same cost as above).
 # shellcheck disable=SC2016 # $path and the like are jq variables
@@ -144,7 +147,7 @@ CTX_JQ_CHANGED="$CTX_JQ_DOC"'($budget | tonumber) as $b
   | (reduce ($d[] | row | utf8bytelength + 1) as $x ({bytes: 0, n: 0};
       .bytes += $x | if $b == 0 or ((.bytes + 3) / 4 | floor) <= $b then .n += 1 else . end) | .n) as $n
   | (($d | length) - $n) as $o
-  | {root: $root, path: $path, budget: $b, grouped: false, docs: $d[:$n], groups: [], base: $base, omitted: $o,
+  | {root: $root, path: $path, budget: $b, grouped: false, docs: $d[:$n], groups: [], base: $base, omitted: $o, sources: $sources,
      warn: (if $o > 0 then "omitted \($o)" elif $d == [] then "none" else "" end)}'
 
 # Name rules shared by every walk: pruned directories (fixed, plus the 'exclude' lines of ctx.conf: see ctx_set_prune), .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
@@ -173,6 +176,8 @@ ctx_follow_link() {
     return 0
   fi
   if [ -d "$l" ]; then
+    # \001 is never the first byte of a found path; ctx_collect reads it as "followed this canonical dir"
+    printf '\001%s\n' "$link_dest"
     { find -H "$l" -maxdepth 8 -mindepth 1 "${CTX_PRUNE[@]}" "${CTX_FILES[@]}" -print || true; }
   else
     printf '%s\n' "$l"
@@ -191,8 +196,43 @@ ctx_discover() {
   done
 }
 
+# Prints the docs found by walking $2 from inside $1, with that leading $2 replaced by $3: inside a declared docs dir, so 'exclude a/b' prunes <dir>/a/b. Symlinks are not followed.
+ctx_walk_docs() {
+  local f
+  (cd "$1" 2>/dev/null && ctx_discover "$2" 1) | while IFS= read -r f; do printf '%s\n' "$3${f#"$2"}"; done
+}
+
+# True when declared docs dir number $1 is, canonically, the same as or inside the repo root, a followed symlink's target ($followed) or another declared dir:
+# that walk already lists its docs. resolve_docs dropped exact repeats, so the outer of two nested declared dirs is always the one walked.
+# shortcut: a followed symlink whose target is inside a declared dir still lists those docs twice; prune that subtree if it shows up in a real setup.
+ctx_docs_covered() {
+  local c="${DOCS_CANON[$1]}/" x j=0
+  case "$c" in "$root"/*) return 0 ;; esac
+  while IFS= read -r x; do
+    [ -z "$x" ] || case "$c" in "$x"/*) return 0 ;; esac
+  done <<<"$followed"
+  while [ "$j" -lt "${#DOCS_CANON[@]}" ]; do
+    [ "$j" = "$1" ] || case "$c" in "${DOCS_CANON[$j]}"/*) return 0 ;; esac
+    j=$((j + 1))
+  done
+  return 1
+}
+
+# Appends the paths on stdin to $files and the followed link targets to $followed.
+ctx_collect() {
+  local f
+  while IFS= read -r f; do
+    # names with control characters (ESC, TAB, ...) never reach the output; only their count is reported
+    case "$f" in
+      $'\001'*) followed="$followed${f#?}"$'\n' ;;
+      *[[:cntrl:]]*) skipped=$((skipped + 1)) ;;
+      *) files+=("$f") ;;
+    esac
+  done
+}
+
 ctx_index() {
-  local path="" json=0 budget=4000 start files=() f skipped=0 changed=0 base="" base_arg="" patterns="" prog="$CTX_JQ_GROUP"
+  local path="" json=0 budget=4000 start files=() skipped=0 followed="" sources="" i n abs_dir="" abs_canon="" abs_sub="" walk_docs=0 changed=0 base="" base_arg="" patterns="" prog="$CTX_JQ_GROUP"
   while [ $# -gt 0 ]; do
     case "$1" in
       --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--path requires a non-empty value"; case "$2" in --*) bad_usage "--path requires a directory, got option: $2" ;; esac; path="$2"; shift 2 ;;
@@ -212,8 +252,12 @@ ctx_index() {
   read_ctx_conf
   ctx_set_prune
   resolve_root
-  [ -z "$path" ] || path="$(check_path "$path")"
-  : "${path:=.}"
+  resolve_docs
+  case "$path" in
+    "") path=. walk_docs=1 ;;
+    /*) check_abs_path "$path" ;;
+    *) path="$(check_path "$path")" ;;
+  esac
   start="$path"
   [ "$start" = . ] || start="./$start"
 
@@ -223,18 +267,30 @@ ctx_index() {
     resolve_base "$base_arg"
     patterns="$(ctx_patterns "$base")"
   fi
-  while IFS= read -r f; do
-    # names with control characters (ESC, TAB, ...) never reach the output; only their count is reported
-    case "$f" in *[[:cntrl:]]*) skipped=$((skipped + 1)) ;; *) files+=("$f") ;; esac
-  done < <(ctx_discover "$start" "$([ -z "$(path_symlinks "$path")" ] && echo 0 || echo 1)" | LC_ALL=C sort)
+  if [ -n "$abs_dir" ]; then
+    ctx_collect < <(ctx_walk_docs "$abs_canon" "$abs_sub" "$path" | LC_ALL=C sort)
+    sources="$abs_dir"$'\t'"${#files[@]}"$'\n'
+  else
+    ctx_collect < <(ctx_discover "$start" "$([ -z "$(path_symlinks "$path")" ] && echo 0 || echo 1)" | LC_ALL=C sort)
+    # the declared docs dirs, only without --path; one another walk already covers counts 0
+    i=0
+    while [ "$walk_docs" = 1 ] && [ "$i" -lt "${#DOCS_DIR[@]}" ]; do
+      n="${#files[@]}"
+      ctx_docs_covered "$i" || ctx_collect < <(ctx_walk_docs "${DOCS_DIR[$i]}" . "${DOCS_DIR[$i]}" | LC_ALL=C sort)
+      sources="$sources${DOCS_DIR[$i]}"$'\t'"$((${#files[@]} - n))"$'\n'
+      i=$((i + 1))
+    done
+  fi
   [ "$skipped" = 0 ] || echo "th-ctx: warning: skipped $skipped file(s) with control characters in the name" >&2
 
   # shortcut: the file list goes through argv, so a repo with so many docs that it passes ARG_MAX fails; batch with xargs then.
   local res
+  # shortcut: sources count the files handed to awk, so an unreadable doc still counts; count awk's rows per dir if that ever matters
+  sources="$(printf '%s' "$sources" | jq -Rnc '[inputs | split("\t") | {dir: .[0], docs: (.[1] | tonumber)}]')"
   res="$(
     {
       if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" < <(printf '%s\n' "$patterns"); fi
-    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" --arg base "$base" "$CTX_JQ_DEF $CTX_JQ_ROW $prog"
+    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" --arg base "$base" --argjson sources "$sources" "$CTX_JQ_DEF $CTX_JQ_ROW $prog"
   )"
   local warn
   warn="$(printf '%s\n' "$res" | jq -r '.warn')"

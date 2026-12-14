@@ -65,7 +65,7 @@ check_bad() {
   [ "$rc" = 4 ] || fail "$name: [$1] exit=$rc"
   case "$err" in "th-ctx: $CONF:2: $2"*) ;; *) fail "$name: [$1] stderr: [$err]" ;; esac
 }
-check_bad 'include notas' "unknown action 'include'"
+check_bad 'include notas' "unknown action 'include' (only 'exclude' and 'docs' are supported)"
 check_bad 'exclude' "expected 'exclude <dir>'"
 check_bad 'exclude a b' "expected 'exclude <dir>'"
 check_bad 'exclude /abs' "exclude must be a directory name or a path relative to the repo root"
@@ -73,6 +73,17 @@ check_bad 'exclude ../x' "exclude must be a directory name or a path relative to
 check_bad 'exclude a/' "exclude must be a directory name or a path relative to the repo root"
 check_bad 'exclude .' "exclude must be a directory name or a path relative to the repo root"
 check_bad 'exclude no*tas' "globs are not supported"
+for l in 'docs' 'docs acme/demo' 'docs acme/demo ~/w extra' 'docs acme ~/w'; do
+  check_bad "$l" "expected 'docs <owner>/<repo> <dir>'"
+done
+# la ruta se valida en todas las líneas docs, también las de otro repo (este fixture no tiene origin)
+for l in 'docs acme/demo docs/wiki' 'docs acme/demo ~otro/x' 'docs otra-org/x docs/wiki'; do
+  check_bad "$l" "docs dir must be absolute or start with '~/'"
+done
+# segmentos '.', '..' o vacíos, también en una línea de otro repo
+for l in 'docs acme/demo ~/w/b/../a' 'docs acme/demo ~/w/./a' 'docs acme/demo ~/w//a' 'docs acme/demo /x//' 'docs otra-org/x ~/w/../a'; do
+  check_bad "$l" "docs dir must not contain '.', '..' or empty segments"
+done
 pass "$name"
 
 name="un ctx.conf que no es un archivo legible sale con 4"

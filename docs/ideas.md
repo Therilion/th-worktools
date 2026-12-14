@@ -73,3 +73,5 @@ Ideas que quedan fuera de la versión en curso.
 - `th-review test`: elegir proyectos a mano con `nx run-many --projects` (no hace falta: `affected` ya los calcula).
 - `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
 - `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
+- `th-ctx index`: una wiki de GitHub es plana (todas las páginas en la raíz), así que agrupar por directorio no la reduce: en la prueba manual de la v0.3 (historia 4), una wiki de ~100 páginas declarada con `docs` superó el presupuesto aun agrupada. Opciones: agrupar por prefijo del nombre (`ADR-`, `Guia-`…) o listar solo títulos de los documentos de ese directorio cuando no cabe.
+- `th-ctx index`: añadir a la lista fija otras carpetas de configuración de agentes que repiten skills y no son documentación del repo, como `.agent`, `.claude` y `.gemini` (hoy solo `.agents`, `.cursor` y `.opencode`; mientras tanto, `exclude` en `ctx.conf`).
