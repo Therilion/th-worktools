@@ -250,6 +250,30 @@ uncommitted_files() {
   done
 }
 
+# True when $1 matches the ticket key format ^[A-Z][A-Z0-9]+-[0-9]+$ under C locale.
+valid_ticket_key() {
+  local LC_ALL=C
+  [[ "$1" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]
+}
+
+# Sets $ticket from explicit $1 or from the first [A-Z][A-Z0-9]+-[0-9]+ match in the current branch name (empty if detached HEAD or no match).
+resolve_ticket() {
+  local branch
+  ticket=""
+  if [ -n "$1" ]; then
+    ticket="$1"
+    return 0
+  fi
+  branch="$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null || true)"
+  if [ -n "$branch" ]; then
+    local LC_ALL=C
+    if [[ "$branch" =~ [A-Z][A-Z0-9]+-[0-9]+ ]]; then
+      # shellcheck disable=SC2034 # read by ctx_index
+      ticket="${BASH_REMATCH[0]}"
+    fi
+  fi
+}
+
 # Prints "<file>\t<pattern>" for every file changed against $1 (plan §7.1, §7.2): its path, and its name when no other tracked or changed file has it.
 # Names with control characters are left out (they would break the rows). Run it from the repo root.
 # shortcut: a name with a newline is split in two; read -z output directly if one ever shows up.

@@ -2,7 +2,7 @@
 
 `th-ctx` (`skills/th-repo-context/scripts/th-ctx`) es el script del skill `th-repo-context`. Genera al vuelo un índice de la documentación Markdown del repositorio actual (incluida la `.wiki` enlazada por `th-worktree` y los directorios declarados con líneas `docs` en `ctx.conf`), con título, resumen, líneas y tamaño aproximado en tokens, para leer solo lo relevante en cada tarea.
 
-> **Estado en v0.2:** está implementado `index` (`--path`, `--budget`, `--changed`, `--base` y `--json`, con presupuesto, agrupación por directorio y filtrado por cambios de la rama). En v0.3 se añade la documentación declarada fuera del repo (líneas `docs` de `ctx.conf`, §3), con rutas absolutas, `--path` absoluto y el campo `sources` del JSON. Desde la terminal se puede invocar como `th-ctx <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-repo-context/scripts/th-ctx"`.
+> **Estado en v0.2:** está implementado `index` (`--path`, `--budget`, `--changed`, `--base` y `--json`, con presupuesto, agrupación por directorio y filtrado por cambios de la rama). En v0.3 se añaden la documentación declarada fuera del repo (líneas `docs` de `ctx.conf`, §3), con rutas absolutas, `--path` absoluto y el campo `sources` del JSON, y `--ticket` (§4) para marcar documentos asociados a un ticket por historial git y contenido. Desde la terminal se puede invocar como `th-ctx <subcomando>` si enlazas el script en el `PATH` (`install.sh` lo enlaza en `~/.local/bin/`); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-repo-context/scripts/th-ctx"`.
 
 ---
 
@@ -21,7 +21,7 @@
 Sintaxis exacta según `th-ctx --help`:
 
 ```text
-Usage: th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <branch>]] [--json]
+Usage: th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <branch>] [--ticket <key>]] [--json]
        th-ctx [index] -h | --help
 ```
 
@@ -31,7 +31,7 @@ Usage: th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <branc
 ### `index`
 
 ```text
-th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <rama>]] [--json]
+th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <rama>] [--ticket <clave>]] [--json]
 ```
 
 Recorre los documentos Markdown del repositorio (o de `--path`) ordenados por ruta (`LC_ALL=C`) y extrae su título, resumen, líneas y tokens estimados. Si supera el presupuesto (`--budget`), agrupa los subdirectorios por su primer nivel bajo el directorio de partida. Con `--changed`, filtra los documentos relacionados con lo que cambió en la rama frente a la base y ordena por relevancia sin agrupar (§4).
@@ -42,8 +42,9 @@ Recorre los documentos Markdown del repositorio (o de `--path`) ordenados por ru
 |---|---|
 | `--path <dir>` | Indexa solo ese directorio. **Relativo** a la raíz del repo (p. ej. `.wiki` o `docs/guias`): solo el repo, sin los directorios `docs` declarados (`sources: []`). **Absoluto:** solo si está dentro de (o es) un directorio `docs` declarado del repo actual que existe (§3); indexa solo ese directorio, sin el repo. Sin él, indexa toda la raíz más los directorios declarados (`"."` en el JSON). Se normaliza quitando una `/` final y las `//` (así la ruta de un grupo, como `.wiki/` o `/home/yo/projects/mi-org/mi-repo.wiki/`, se puede pasar tal cual). Debe existir como directorio y no puede contener un segmento `..`. |
 | `--budget <tokens>` | Presupuesto máximo del índice en tokens (por defecto `4000`; `0` = sin límite). El costo se mide siempre sobre la salida de texto (`bytes / 4`, redondeado hacia arriba), también con `--json`. Sin `--changed`, si se supera, los subdirectorios bajo el directorio de partida se agrupan por su primer nivel (`grouped: true`); si tampoco cabe agrupado, sale agrupado igual con código `0` y avisa por stderr. Con `--changed`, nunca agrupa: recorta los documentos sobrantes desde el final (`omitted`, §4). |
-| `--changed` | Lista solo los documentos modificados o añadidos en la rama, o que mencionan archivos cambiados frente a la base (§4). Se combina con `--path` y `--budget`. |
+| `--changed` | Lista solo los documentos modificados o añadidos en la rama, asociados al ticket o que mencionan archivos cambiados frente a la base (§4). Se combina con `--path`, `--budget`, `--base` y `--ticket`. |
 | `--base <rama>` | Base para `--changed`: usa la referencia local `refs/remotes/origin/<rama>`. Sin él, usa `refs/remotes/origin/HEAD`. Requiere `--changed`. |
+| `--ticket <clave>` | Clave del ticket (formato `^[A-Z][A-Z0-9]+-[0-9]+$`) para marcar documentos asociados en historial git y contenido (§4). Requiere `--changed`. Sin él, con `--changed` toma la primera coincidencia del nombre de la rama actual. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Ejemplos:**
@@ -64,13 +65,16 @@ th-ctx index --changed
 # Comparar frente a otra rama base en JSON y acotado a docs/
 th-ctx index --changed --base develop --path docs --json
 
+# Buscar también documentos asociados a una clave de ticket explícita
+th-ctx index --changed --base main --ticket ABC-12 --json
+
 # Filtrar filas por ruta o título
 th-ctx index | grep auth
 ```
 
 **Errores relevantes:**
 
-- Sin subcomando, subcomando desconocido, opción desconocida, `--path` o `--base` sin valor, `--base` sin `--changed`, `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento posicional inesperado → código `2` (uso a stderr).
+- Sin subcomando, subcomando desconocido, opción desconocida, `--path`, `--base` o `--ticket` sin valor (o `--ticket` empezando por `-`), `--base` o `--ticket` sin `--changed`, `--ticket` con clave inválida (no cumple `^[A-Z][A-Z0-9]+-[0-9]+$`), `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento posicional inesperado → código `2` (uso a stderr).
 - Falta `git` o `jq` en `PATH` → código `3`.
 - Fuera de un repositorio git, `--path` inexistente, no es un directorio (`--path is not a directory: <p>`), contiene un segmento `..`, o es absoluto y no está dentro de un directorio `docs` declarado (`--path must be relative to the repo root or inside a declared docs dir: <p>`) → código `4`.
 - Con `--changed`: falta `refs/remotes/origin/HEAD` (`no default branch for origin; pass --base`), `--base <rama>` no tiene referencia local `refs/remotes/origin/<rama>`, o no existe `merge-base` entre la base y `HEAD` → código `4`.
@@ -191,8 +195,10 @@ Los tabuladores y saltos de línea en `title` y `summary` se sustituyen por espa
   - Los documentos añadidos o modificados en la rama entran con `changed: true`, aunque no citen ningún otro archivo cambiado (`matches: []`).
 - **Orden:**
   1. Primero los documentos con `changed: true`.
-  2. Después, por número de `matches` descendente.
-  3. A igualdad, por ruta (`LC_ALL=C`).
+  2. Después los documentos con `ticket: true`.
+  3. Después, por número de `matches` descendente.
+  4. A igualdad, por ruta (`LC_ALL=C`).
+- **Filtro:** entra en la salida todo documento con `changed: true`, `matches` no vacío o `ticket: true`.
 - **Presupuesto y recorte (`omitted`):**
   - Con `--changed` **nunca se agrupa** (`grouped: false`, `groups: []`), para mantener el orden por relevancia.
   - Si el resultado supera `--budget` (y no es `--budget 0`), se emiten en orden los documentos que caben y se recorta desde el final. El número de documentos descartados se informa en `"omitted"` y, si es mayor que `0`, sale por **stderr** el aviso:
@@ -206,6 +212,16 @@ th-ctx: warning: <n> more docs omitted; narrow it with --path
 ```text
 th-ctx: no docs related to the changes against <base>
 ```
+
+### Clave del ticket
+
+- **Resolución:** solo aplica con `--changed` (sin `--changed`, ni el objeto JSON ni los documentos llevan `ticket`). Si se pasa `--ticket <clave>`, se usa esa clave; si no, se toma la primera coincidencia de `[A-Z][A-Z0-9]+-[0-9]+` en el nombre de la rama actual (`git symbolic-ref --short -q HEAD`; con `HEAD` separado queda sin clave). La clave explícita debe cumplir `^[A-Z][A-Z0-9]+-[0-9]+$` (si falta el valor, empieza por `-`, tiene otro formato o falta `--changed`, sale con código `2`).
+- **Fuentes de búsqueda (sin red):** si un documento aparece en cualquiera de las dos fuentes, sale con `ticket: true`:
+  1. **Historial (`git log`):** ejecuta `git -C <dir> log --relative --diff-merges=first-parent --fixed-strings --grep=<clave> --name-only --format= -z` (`--diff-merges=first-parent`, git >= 2.31, incluye en un merge cuyo mensaje lleva la clave los archivos que trajo la rama mergeada sin dejar de recorrer sus commits; `-z` evita el C-quoting en nombres con comillas o `\`) en cada symlink a directorio seguido cuyo destino canónico esté **dentro de un repo git (raíz o subdirectorio)** y en cada directorio `docs` declarado del repo actual en el mismo caso. Con `--relative` solo cuentan los archivos bajo esa fuente y con ruta relativa a ella (en un symlink seguido cuentan bajo la ruta del enlace, p. ej. `.wiki/a.md`; en un directorio declarado, con ruta absoluta como en el índice); cualquier fuente fuera de todo repo git se salta en silencio. Cuentan únicamente archivos que existen y están en el índice de esta ejecución (con `--path`, solo lo indexado bajo él; con `--path .wiki` o `--path <dir declarado>`/subdirectorio, el historial de esa fuente sigue aplicando). Un error de `git` en una fuente (repo roto, shallow sin commits…) se ignora sin abortar. No se busca en el historial del propio repo.
+  2. **Contenido:** busca la clave como subcadena literal sobre todos los documentos indexados (del repo y declarados) en la misma pasada de `awk` que extrae título y resumen (cada archivo se lee una sola vez). Que no haya coincidencias no es un error.
+- **Límites:**
+  - La coincidencia es por subcadena fija (`ABC-12` también casa `ABC-123`) tanto en historial como en contenido.
+  - Que ningún documento salga con `ticket: true` es normal y no es un error (sale con `0`, `"ticket"` mantiene la clave y ningún documento lleva `ticket: true`): la documentación puede actualizarse después del PR (`th-ctx` nunca hace `fetch`) y no todos los commits llevan la clave. Es una pista, no una garantía.
 
 ---
 
@@ -236,6 +252,7 @@ guias/  1 doc  ~250
 
 - Formato de cada fila de documento (sin `--changed`): `<path>  ~<tokens>  <title> — <summary>` (si `summary` está vacío, `<path>  ~<tokens>  <title>`).
 - Formato de cada fila de documento con `--changed`:
+  - **Sin clave de ticket** (`ticket: null`):
 
 ```text
 docs/auth.md  ~900  * 3 refs  Autenticación — Cómo se validan los tokens…
@@ -243,7 +260,14 @@ docs/changelog.md  ~120  * 0 refs  Cambios — Notas de la versión…
 .wiki/sesiones.md  ~400    1 ref   Sesiones — Duración y renovación…
 ```
 
-  Formato: `<path>  ~<tokens>  [* ]<n> ref(s)  <title> — <summary>` (`*` solo si `changed` es `true`, `1 ref` en singular y `* 0 refs` si cambió pero no cita otros archivos; si `summary` está vacío, sin ` — <summary>`).
+    Formato: `<path>  ~<tokens>  [* ]<n> ref(s)  <title> — <summary>` (`*` solo si `changed` es `true`, `1 ref` en singular y `* 0 refs` si cambió pero no cita otros archivos; si `summary` está vacío, sin ` — <summary>`).
+  - **Con clave de ticket** (`ticket` no es `null`): la columna de marcas pasa a dos caracteres —el primero `*` o espacio, el segundo `T` o espacio— seguidos de un espacio y `<n> ref(s)` (el costo del presupuesto se calcula sobre esa misma fila):
+
+```text
+docs/a.md  ~12  *T 1 ref   A — …
+docs/b.md  ~3   T 0 refs  B — …
+docs/c.md  ~5     2 refs  C — …
+```
 - Formato de cada fila de grupo: `<dir>/  <n> docs  ~<tokens>` (`1 doc` en singular). La ruta `<dir>/` (desde la raíz del repo) se puede pasar directamente a `--path`.
 - Filas de documentos declarados (§3): igual, pero empiezan por la ruta absoluta.
 - **Agrupación con directorios declarados:** sin `--changed` y sin `--path`, si no cabe, los documentos de cada `<dir>` declarado se agrupan en **una sola fila de grupo por `<dir>`** (`path` = `<dir>/` absoluto, con `docs` y `tokens` sumados), y los del repo se agrupan como siempre. Todos los grupos se ordenan juntos por `path` (`LC_ALL=C`) y el costo incluye esas filas. Para bajar a uno se pasa su ruta absoluta a `--path`; ahí se agrupa por primer nivel bajo ese `--path` (grupos `<abs>/<sub>/`), y se baja con `--path <abs>/<sub>`.
@@ -307,16 +331,18 @@ Escribe un único objeto JSON en **stdout** (ejemplo de un índice agrupado):
 | `path` | `string` | `"."` si no se pasó `--path`, o el `--path` normalizado (sin `/` final ni `//`): relativo, o absoluto dentro de un directorio `docs` declarado. |
 | `budget` | `number` | Presupuesto máximo aplicado (por defecto `4000`; `0` si se pasó `--budget 0`). |
 | `base` | `string` | Solo con `--changed`: rama base usada (p. ej. `"origin/main"`). |
+| `ticket` | `string\|null` | Solo con `--changed`: clave del ticket resuelta (`--ticket` o rama actual), o `null` si no hay clave. |
 | `omitted` | `number` | Solo con `--changed`: número de documentos recortados al superar `budget` (`0` si cupieron todos o `budget` es `0`). |
 | `sources` | `object[]` | Siempre presente: `{dir, docs}` por cada directorio `docs` declarado del repo actual que existe y no está repetido, en el orden de `ctx.conf` (`[]` si no hay, con `--path` relativo o sin `origin`). `dir` es `<dir>` expandido sin `/` final; `docs`, los documentos indexados desde él (antes de filtrar por `--changed` y de agrupar o recortar; `0` si no se recorrió por estar dentro de la raíz del repo, del destino de un symlink seguido o de otro `<dir>` declarado). Con `--path` absoluto, solo el `<dir>` que lo contiene. |
 | `grouped` | `boolean` | `true` si la salida de texto superó `budget` y se agrupó por el primer nivel de directorio; `false` si cupo, si `budget` es `0` o si se usó `--changed`. |
-| `docs` | `object[]` | Documentos incluidos `{path, title, summary, lines, tokens}` (y con `--changed`, además `changed` y `matches`), ordenados por `path` (`LC_ALL=C`): primero los del repo y después los de cada directorio declarado en el orden de `ctx.conf`, cada bloque por separado; con `--changed`, por relevancia sobre todos; `[]` si no hay ninguno. Cuando `grouped` es `true`, contiene solo los documentos que están directamente en el directorio de partida. |
+| `docs` | `object[]` | Documentos incluidos `{path, title, summary, lines, tokens}` (y con `--changed`, además `changed`, `ticket` y `matches`), ordenados por `path` (`LC_ALL=C`): primero los del repo y después los de cada directorio declarado en el orden de `ctx.conf`, cada bloque por separado; con `--changed`, por relevancia sobre todos; `[]` si no hay ninguno. Cuando `grouped` es `true`, contiene solo los documentos que están directamente en el directorio de partida. |
 | `docs[].path` | `string` | Relativa a la raíz del repo, o absoluta en los documentos de un directorio `docs` declarado. |
 | `docs[].changed` | `boolean` | Solo con `--changed`: `true` si el documento fue añadido o modificado en la rama (nunca `true` dentro de una `.wiki` enlazada ni de un directorio declarado). |
+| `docs[].ticket` | `boolean` | Solo con `--changed`: `true` si el documento apareció en el historial git (de la `.wiki` enlazada o de directorios `docs` declarados) o en el contenido con la clave del ticket (`false` si no hay clave o sin coincidencias). |
 | `docs[].matches` | `string[]` | Solo con `--changed`: rutas de los archivos cambiados que cita el documento (excluye su propia ruta). |
 | `groups` | `object[]` | Grupos de subdirectorios `{path, docs, tokens}` ordenados por `path` (`LC_ALL=C`) cuando `grouped` es `true` (`path` con `/` final listo para pasar a `--path`, absoluto en la fila de un directorio declarado, `docs` con el número de documentos y `tokens` con la suma de sus tokens); `[]` cuando `grouped` es `false` (incluyendo siempre `--changed`). |
 
-Ejemplo de objeto JSON con `--changed`:
+Ejemplo de objeto JSON con `--changed` (sin `--changed`, ni el objeto ni `docs[]` incluyen `ticket`):
 
 ```json
 {
@@ -324,6 +350,7 @@ Ejemplo de objeto JSON con `--changed`:
   "path": ".",
   "budget": 4000,
   "base": "origin/main",
+  "ticket": "ABC-12",
   "omitted": 0,
   "grouped": false,
   "sources": [],
@@ -335,6 +362,7 @@ Ejemplo de objeto JSON con `--changed`:
       "lines": 84,
       "tokens": 900,
       "changed": true,
+      "ticket": false,
       "matches": ["src/auth.ts"]
     }
   ],
@@ -351,6 +379,6 @@ Todos los errores se escriben en **stderr** con el prefijo `th-ctx: `.
 | Código | Significado | Causas típicas |
 |---|---|---|
 | `0` | OK | `-h` / `--help`, o `index` completado (también con `docs: []`, con un directorio `docs` declarado que no existe (aviso), stdout vacío sin `--json`, índice que excede `--budget` agrupado, sin subdirectorios que agrupar o con documentos omitidos en `--changed`). |
-| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--path` o `--base` sin valor, `--base` sin `--changed`, `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento inesperado. |
+| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--path`, `--base` o `--ticket` sin valor (o `--ticket` que empieza por `-`), `--base` o `--ticket` sin `--changed`, `--ticket` con formato inválido, `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento inesperado. |
 | `3` | Dependencia faltante | Falta `git` o `jq` en `PATH`. |
 | `4` | Precondición no cumplida | Fuera de un repositorio git, `--path` inexistente, no es un directorio, contiene `..` o es absoluto fuera de un directorio `docs` declarado; `ctx.conf` inválido o ilegible (también una línea `docs` mal formada, con `<dir>` relativa o con segmentos `.`, `..` o vacíos, fuera de `$HOME` o que contiene el repo); con `--changed`, falta `origin/HEAD`, `--base` no existe en local o no hay `merge-base` entre la base y `HEAD`. |

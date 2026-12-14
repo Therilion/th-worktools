@@ -355,6 +355,16 @@ Los documentos de diseño hablan en conceptos y no citan rutas, así que `--chan
 - **Orden:** `changed`, luego `ticket`, luego por `matches`.
 - `--ticket` sin `--changed`: `2`. Clave con otro formato: `2`.
 
+Decisiones cerradas al implementarlo (decidido en la historia 5):
+
+- **Clave y `--changed`:** sin `--ticket`, la clave sale de `git symbolic-ref --short -q HEAD` (en HEAD separado queda sin clave). El campo `ticket` (en el objeto y en cada documento) solo existe con `--changed`: sin `--changed`, el JSON no trae `ticket`.
+- **Historial en fuentes:**
+  - Regla unificada para symlinks a directorio seguidos y directorios `docs` declarados (cambia la regla original de arriba «symlink seguido cuyo destino es la raíz de un repo git», porque un subdirectorio declarado de un repo que a la vez es destino de `.wiki` quedaba sin historial): ambos aportan historial cuando su destino o directorio canónico está **dentro** de un repo git (raíz o subdirectorio); si está fuera de todo repo git, se salta en silencio.
+  - Comando: `git -C <dir> log --relative --diff-merges=first-parent --fixed-strings --grep=<clave> --name-only --format= -z` (`--diff-merges=first-parent`, desde git 2.31, hace que un commit de merge cuyo mensaje lleve la clave cuente los archivos que trajo la rama mergeada sin dejar de recorrer los commits de la rama; `-z` evita el C-quoting en nombres con comillas o `\`). Con `--relative` solo cuentan los archivos bajo `<dir>` y con ruta relativa a él (en un symlink seguido salen bajo la ruta del enlace, p. ej. `.wiki/a.md`; en un directorio declarado, absoluta como en el índice).
+  - Solo cuentan los archivos que existen y están en el índice de esta ejecución (con `--path`, solo lo indexado bajo él; con `--path .wiki` o `--path <dir declarado>`/subdirectorio, el historial de esa fuente sigue aplicando). Un error de git en una fuente (repo roto, shallow sin commits…) se ignora sin abortar.
+- **Contenido y coincidencia por subcadena:** en lugar de `grep -lF` como dice la lista de arriba, la búsqueda en contenido es una búsqueda literal por subcadena hecha en la misma pasada de `awk` que extrae título y resumen (cada documento se lee una sola vez). Se acepta la coincidencia por subcadena (`ABC-12` también casa `ABC-123`) tanto en historial como en contenido (anotado con `# shortcut:` en el código).
+- **Texto con `--changed`:** sin clave (`ticket: null`), las filas mantienen exactamente el formato anterior (`* 1 ref `, `  2 refs`, `* 0 refs`). Con clave, la columna de marcas pasa a dos caracteres (`*` o espacio, y `T` o espacio) seguidos de un espacio y `<n> ref(s)` (p. ej. `*T 1 ref `, ` T 0 refs`, `   2 refs`); el presupuesto se calcula sobre esa misma fila.
+
 ### 8.3 Información del ticket desde Jira
 
 La clave dice qué documentos tocó el ticket; el ticket dice **qué se pidió**, que es lo que la review compara con el diff.
