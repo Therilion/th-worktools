@@ -475,7 +475,7 @@ cp "$PR_DIR/comments.draft.md" "$TMP/draft19.orig"
 printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nEditado.\n' > "$PR_DIR/comments.md"
 run_review "$PR_CODE" draft --base main
 [ "$rc" = 4 ] || fail "$name: publicada: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/19#pullrequestreview-1" ] || fail "$name: publicada: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/19#pullrequestreview-1; run th-review start for a new revision" ] || fail "$name: publicada: msg=[$err]"
 cmp -s "$TMP/st19.pub" "$PR_DIR/state.json" || fail "$name: modificó state.json publicada"
 cmp -s "$TMP/draft19.orig" "$PR_DIR/comments.draft.md" || fail "$name: modificó comments.draft.md publicada"
 
@@ -485,7 +485,7 @@ mv "$TMP/st19.json" "$PR_DIR/state.json"
 cp "$PR_DIR/state.json" "$TMP/st19.pend"
 run_review "$PR_CODE" draft --base main
 [ "$rc" = 4 ] || fail "$name: pendiente: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/19#pullrequestreview-2" ] || fail "$name: pendiente: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/19#pullrequestreview-2; run th-review start for a new revision" ] || fail "$name: pendiente: msg=[$err]"
 cmp -s "$TMP/st19.pend" "$PR_DIR/state.json" || fail "$name: modificó state.json pendiente"
 cmp -s "$TMP/draft19.orig" "$PR_DIR/comments.draft.md" || fail "$name: modificó comments.draft.md pendiente"
 pass "$name"

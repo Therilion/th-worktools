@@ -14,14 +14,19 @@ SCRIPT_DIR="$(cd -P "${src%/*}" && pwd)"
 
 usage() {
   cat <<'USAGE'
-Usage: th-review draft [--base <branch>] [--json]
+Usage: th-review start [--base <branch>] [--json]
+       th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
        th-review test [--base <branch>] [--script <name>] [--yes] [--json]
        th-review mutate [--base <branch>] [--yes] [--json]
        th-review restore [--yes] [--json]
-       th-review [draft|publish|test|mutate|restore] -h | --help
+       th-review [start|draft|publish|test|mutate|restore] -h | --help
 
 Run from inside a PR worktree (pr-reviews/pr-<n>/code on branch review/pr-<n>).
+
+start    Open or rotate the review state for a new revision (creates state.json or archives the previous revision). Offline.
+  --base <branch>  Base branch to compare against (default: the base in state.json, else local refs/remotes/origin/HEAD).
+  --json           Write one JSON object to stdout: {revision, rotated, previous}.
 
 draft    Validate comments.md against the PR diff, warn on length limits, record state.json and save comments.draft.md. Offline.
   --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
@@ -51,7 +56,7 @@ USAGE
 
 cmd="${1:-}"
 case "$cmd" in
-  draft|publish|test|mutate|restore) ;;
+  start|draft|publish|test|mutate|restore) ;;
   -h|--help) usage; exit 0 ;;
   "") bad_usage "missing subcommand" ;;
   *) bad_usage "unknown subcommand: $cmd" ;;
@@ -63,6 +68,10 @@ done
 
 shift
 case "$cmd" in
+  start)
+    # shellcheck source=start.sh source-path=SCRIPTDIR
+    . "$SCRIPT_DIR/start.sh"
+    review_start "$@" ;;
   draft)
     # shellcheck source=draft.sh source-path=SCRIPTDIR
     . "$SCRIPT_DIR/draft.sh"

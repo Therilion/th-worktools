@@ -15,6 +15,9 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 ## Veredicto
 <2 a 4 líneas: qué hace el PR, estado general y el event sugerido (APPROVE / REQUEST_CHANGES / COMMENT).>
 
+## Cambios respecto a la revisión anterior
+<Solo desde la revisión 2: qué cambió en el PR y en la base, hallazgos resueltos y críticos o mayores pendientes («pendiente de la revisión anterior»). Si se revisó el PR completo porque faltaba un sha, dilo aquí.>
+
 ## Pruebas realizadas
 | Prueba | Comando | Resultado |
 |---|---|---|
