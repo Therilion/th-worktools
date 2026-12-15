@@ -4,13 +4,18 @@
 # One awk pass over all the files (no ENDFILE or other gawk extensions: it must run on one-true-awk and mawk).
 # Runs with LC_ALL=C, so length() counts bytes. Prints one TSV row per file: path, lines, tokens, title, summary (up to 3 whole paragraphs separated by \037; jq joins and cuts them).
 # Entries are created in BEGIN from ARGV because awk never reads a line of an empty file.
-# stdin carries the --changed patterns, one "<changed file>\t<pattern>" per line (empty without --changed); the 6th column says whether the doc itself changed (1) and the 7th lists the changed files it mentions, \037-separated.
+# stdin carries the --changed patterns, one "<changed file>\t<pattern>" per line (empty without --changed), an optional "\002<key>" ticket key line, and optional "\001<path>" ticket-hit lines.
+# The 6th column says whether the doc itself changed (1), the 7th lists the changed files it mentions (\037-separated), and the 8th says whether it matched the ticket (1).
 # shortcut: tokens count 1 extra byte when the last line has no newline; a file name with a newline is split in two by the line-by-line read of find's output (names with other control characters are skipped, with a warning); a `---` on line 1 with no closing one swallows the whole file as front matter. Upgrade when one shows up in a real repo.
 # An unreadable .md is left out of the index (awk warns on stderr) instead of aborting it.
 CTX_AWK=""
 IFS= read -r -d '' CTX_AWK <<'AWK' || true
 BEGIN {
-  while ((getline l < "/dev/stdin") > 0) { if (split(l, a, "\t") == 2) { ischanged[a[1]] = 1; if (a[2] != "") { n++; file[n] = a[1]; pat[n] = a[2] } } }
+  while ((getline l < "/dev/stdin") > 0) {
+    if (substr(l, 1, 1) == "\001") { isticket[substr(l, 2)] = 1 }
+    else if (substr(l, 1, 1) == "\002") { tkey = substr(l, 2) }
+    else if (split(l, a, "\t") == 2) { ischanged[a[1]] = 1; if (a[2] != "") { n++; file[n] = a[1]; pat[n] = a[2] } }
+  }
   # one alternation per block of 50 patterns, to skip whole blocks on the lines that mention none of them
   for (j = 1; j <= n; j++) { b = int((j + 49) / 50); re[b] = (j % 50 == 1 ? "" : re[b] "|") esc(pat[j]) }
   nre = int((n + 49) / 50)
@@ -48,6 +53,8 @@ FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0; se
   cur = idx[FILENAME]
   nlines[cur] = FNR
   bytes[cur] += length($0) + 1
+  # shortcut: substring match (ABC-12 also matches ABC-123), tighten to boundary match if false positives become noisy
+  if (tkey != "" && !(self in isticket) && index($0, tkey) > 0) isticket[self] = 1
   # shortcut: a line that hits a block is still tried against its 50 patterns, and one-true-awk caches only a few compiled regexes, so thousands of changed files will be slow again; use a real multi-pattern search then.
   for (b = 1; b <= nre; b++) {
     if ($0 !~ re[b]) continue
@@ -98,7 +105,7 @@ END {
     s = summ[i]
     gsub(/[\t\r]/, " ", t); gsub(/[\t\r]/, " ", s)
     sub(/^\.\//, "", p)
-    printf "%s\t%d\t%d\t%s\t%s\t%d\t%s\n", p, nlines[i], int(bytes[i] / 4 + 0.5), t, s, (p in ischanged), m[i]
+    printf "%s\t%d\t%d\t%s\t%s\t%d\t%s\t%d\n", p, nlines[i], int(bytes[i] / 4 + 0.5), t, s, (p in ischanged), m[i], (p in isticket)
   }
 }
 AWK
@@ -117,7 +124,7 @@ CTX_JQ_DOC='def doc: {path: .[0], title: (.[3] | clean),
 # The text rows, shared by the output and by the cost estimate so the two cannot drift apart.
 # shellcheck disable=SC2016 # no shell expansion inside the jq program
 CTX_JQ_ROW='def refs: if has("matches") | not then "" else (.matches | length) as $n
-    | "\(if .changed then "*" else " " end) \($n) \(if $n == 1 then "ref " else "refs" end)  " end;
+    | "\(if .changed then "*" else " " end)\(if $ticket == "" then "" elif .ticket then "T" else " " end) \($n) \(if $n == 1 then "ref " else "refs" end)  " end;
   def row: "\(.path | clean)  ~\(.tokens)  \(refs)\(.title)" + (if .summary == "" then "" else " — \(.summary)" end);
   def grow: "\(.path | clean)  \(.docs) \(if .docs == 1 then "doc" else "docs" end)  ~\(.tokens)";'
 # Budget (plan §6): the cost is the bytes of the text output / 4, rounded up, also for --json. Over budget: the docs directly under the start dir stay as rows
@@ -142,12 +149,12 @@ CTX_JQ_GROUP="$CTX_JQ_DOC"'def cost($d; $g): ([$d[] | row] + [$g[] | grow]) | ma
 # --changed (plan §7): only the docs related to the changes, never grouped; over budget the end of the sorted list is cut ($n rows fit, same cost as above).
 # shellcheck disable=SC2016 # $path and the like are jq variables
 CTX_JQ_CHANGED="$CTX_JQ_DOC"'($budget | tonumber) as $b
-  | [inputs | split("\t") | doc + {changed: (.[5] == "1"), matches: (.[6] // "" | split("\u001f") | map(clean) | sort)} | select(.changed or .matches != [])]
-  | sort_by([(.changed | not), -(.matches | length), .path]) as $d
+  | [inputs | split("\t") | doc + {changed: (.[5] == "1"), ticket: (.[7] == "1"), matches: (.[6] // "" | split("\u001f") | map(clean) | sort)} | select(.changed or .ticket or .matches != [])]
+  | sort_by([(.changed | not), (.ticket | not), -(.matches | length), .path]) as $d
   | (reduce ($d[] | row | utf8bytelength + 1) as $x ({bytes: 0, n: 0};
       .bytes += $x | if $b == 0 or ((.bytes + 3) / 4 | floor) <= $b then .n += 1 else . end) | .n) as $n
   | (($d | length) - $n) as $o
-  | {root: $root, path: $path, budget: $b, grouped: false, docs: $d[:$n], groups: [], base: $base, omitted: $o, sources: $sources,
+  | {root: $root, path: $path, budget: $b, grouped: false, docs: $d[:$n], groups: [], base: $base, ticket: (if $ticket == "" then null else $ticket end), omitted: $o, sources: $sources,
      warn: (if $o > 0 then "omitted \($o)" elif $d == [] then "none" else "" end)}'
 
 # Name rules shared by every walk: pruned directories (fixed, plus the 'exclude' lines of ctx.conf: see ctx_set_prune), .md/.mdx only, never .env*. No -L anywhere: see ctx_follow_link.
@@ -176,8 +183,11 @@ ctx_follow_link() {
     return 0
   fi
   if [ -d "$l" ]; then
-    # \001 is never the first byte of a found path; ctx_collect reads it as "followed this canonical dir"
-    printf '\001%s\n' "$link_dest"
+    # \001 is never the first byte of a found path; ctx_collect records the link path (when free of control chars) and canonical target
+    case "${l#./}" in
+      *[[:cntrl:]]*) printf '\001\t%s\n' "$link_dest" ;;
+      *) printf '\001%s\t%s\n' "${l#./}" "$link_dest" ;;
+    esac
     { find -H "$l" -maxdepth 8 -mindepth 1 "${CTX_PRUNE[@]}" "${CTX_FILES[@]}" -print || true; }
   else
     printf '%s\n' "$l"
@@ -218,21 +228,55 @@ ctx_docs_covered() {
   return 1
 }
 
-# Appends the paths on stdin to $files and the followed link targets to $followed.
+# Appends the paths on stdin to $files, the followed link targets to $followed and "<link>\t<canon>" pairs to $followed_links.
 ctx_collect() {
   local f
   while IFS= read -r f; do
     # names with control characters (ESC, TAB, ...) never reach the output; only their count is reported
     case "$f" in
-      $'\001'*) followed="$followed${f#?}"$'\n' ;;
+      $'\001'*)
+        f="${f#?}"
+        [ -z "${f%%$'\t'*}" ] || followed_links+=("$f")
+        followed="$followed${f#*$'\t'}"$'\n'
+        ;;
       *[[:cntrl:]]*) skipped=$((skipped + 1)) ;;
       *) files+=("$f") ;;
     esac
   done
 }
 
+# Prints "\001<prefix>/<file>" for files touched by commits in $1 whose message contains $3 (fixed string).
+# Tolerates git errors (broken, empty or shallow repo) without aborting or printing to stderr.
+ctx_git_ticket_log() {
+  local dir="$1" prefix="$2" key="$3" f
+  # shortcut: substring match (ABC-12 also matches ABC-123), tighten to boundary match if false positives become noisy
+  { git --no-pager -C "$dir" log -z --diff-merges=first-parent --relative --fixed-strings --grep="$key" --name-only --format= 2>/dev/null || true; } | while IFS= read -r -d '' f; do
+    [ -n "$f" ] || continue
+    case "$f" in *[[:cntrl:]]*) continue ;; esac
+    printf '\001%s/%s\n' "$prefix" "$f"
+  done
+}
+
+# Prints "\001<indexed path>" lines for docs matching the ticket key $1 in git history.
+ctx_ticket_hits() {
+  local key="$1" e link_rel link_canon i=0
+  for e in "${followed_links[@]+"${followed_links[@]}"}"; do
+    link_rel="${e%%$'\t'*}"
+    link_canon="${e#*$'\t'}"
+    ctx_git_ticket_log "$link_canon" "$link_rel" "$key"
+  done
+  if [ -n "$abs_dir" ]; then
+    ctx_git_ticket_log "$abs_canon/$abs_sub" "$path" "$key"
+  else
+    while [ "$walk_docs" = 1 ] && [ "$i" -lt "${#DOCS_DIR[@]}" ]; do
+      ctx_docs_covered "$i" || ctx_git_ticket_log "${DOCS_CANON[$i]}" "${DOCS_DIR[$i]}" "$key"
+      i=$((i + 1))
+    done
+  fi
+}
+
 ctx_index() {
-  local path="" json=0 budget=4000 start files=() skipped=0 followed="" sources="" i n abs_dir="" abs_canon="" abs_sub="" walk_docs=0 changed=0 base="" base_arg="" patterns="" prog="$CTX_JQ_GROUP"
+  local path="" json=0 budget=4000 start files=() skipped=0 followed="" followed_links=() sources="" i n abs_dir="" abs_canon="" abs_sub="" path_link="" link_t="" walk_docs=0 changed=0 base="" base_arg="" patterns="" ticket="" ticket_arg="" ticket_hits="" prog="$CTX_JQ_GROUP"
   while [ $# -gt 0 ]; do
     case "$1" in
       --path) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--path requires a non-empty value"; case "$2" in --*) bad_usage "--path requires a directory, got option: $2" ;; esac; path="$2"; shift 2 ;;
@@ -242,12 +286,18 @@ ctx_index() {
         budget="$2"; shift 2 ;;
       --changed) changed=1; shift ;;
       --base) { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--base requires a branch name"; case "$2" in -*) bad_usage "--base requires a branch name, got option: $2" ;; esac; base_arg="$2"; shift 2 ;;
+      --ticket)
+        { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--ticket requires a key"
+        case "$2" in -*) bad_usage "--ticket requires a key, got option: $2" ;; esac
+        valid_ticket_key "$2" || bad_usage "--ticket requires a key like ABC-123, got: $2"
+        ticket_arg="$2"; shift 2 ;;
       --json) json=1; shift ;;
       *) bad_arg "$1" ;;
     esac
   done
 
   { [ -z "$base_arg" ] || [ "$changed" = 1 ]; } || bad_usage "--base requires --changed"
+  { [ -z "$ticket_arg" ] || [ "$changed" = 1 ]; } || bad_usage "--ticket requires --changed"
 
   read_ctx_conf
   ctx_set_prune
@@ -256,7 +306,7 @@ ctx_index() {
   case "$path" in
     "") path=. walk_docs=1 ;;
     /*) check_abs_path "$path" ;;
-    *) path="$(check_path "$path")" ;;
+    *) path="$(check_path "$path")"; path_link="$(path_symlinks "$path")" ;;
   esac
   start="$path"
   [ "$start" = . ] || start="./$start"
@@ -266,12 +316,19 @@ ctx_index() {
     prog="$CTX_JQ_CHANGED"
     resolve_base "$base_arg"
     patterns="$(ctx_patterns "$base")"
+    resolve_ticket "$ticket_arg"
   fi
   if [ -n "$abs_dir" ]; then
     ctx_collect < <(ctx_walk_docs "$abs_canon" "$abs_sub" "$path" | LC_ALL=C sort)
     sources="$abs_dir"$'\t'"${#files[@]}"$'\n'
   else
-    ctx_collect < <(ctx_discover "$start" "$([ -z "$(path_symlinks "$path")" ] && echo 0 || echo 1)" | LC_ALL=C sort)
+    # check_path already validated the link; only the ticket history (set with --changed) needs its target
+    if [ -n "$ticket" ] && [ -n "$path_link" ]; then
+      case "$path_link" in *[[:cntrl:]]*) ;; *)
+        if link_t="$(link_target "$root/$path_link")"; then followed_links+=("$path_link"$'\t'"$link_t"); fi ;;
+      esac
+    fi
+    ctx_collect < <(ctx_discover "$start" "$([ -z "$path_link" ] && echo 0 || echo 1)" | LC_ALL=C sort)
     # the declared docs dirs, only without --path; one another walk already covers counts 0
     i=0
     while [ "$walk_docs" = 1 ] && [ "$i" -lt "${#DOCS_DIR[@]}" ]; do
@@ -283,14 +340,24 @@ ctx_index() {
   fi
   [ "$skipped" = 0 ] || echo "th-ctx: warning: skipped $skipped file(s) with control characters in the name" >&2
 
+  if [ "$changed" = 1 ] && [ -n "$ticket" ] && [ "${#files[@]}" -gt 0 ]; then
+    ticket_hits="$(ctx_ticket_hits "$ticket")"
+  fi
+
   # shortcut: the file list goes through argv, so a repo with so many docs that it passes ARG_MAX fails; batch with xargs then.
   local res
   # shortcut: sources count the files handed to awk, so an unreadable doc still counts; count awk's rows per dir if that ever matters
   sources="$(printf '%s' "$sources" | jq -Rnc '[inputs | split("\t") | {dir: .[0], docs: (.[1] | tonumber)}]')"
   res="$(
     {
-      if [ "${#files[@]}" -gt 0 ]; then LC_ALL=C awk "$CTX_AWK" "${files[@]}" < <(printf '%s\n' "$patterns"); fi
-    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" --arg base "$base" --argjson sources "$sources" "$CTX_JQ_DEF $CTX_JQ_ROW $prog"
+      if [ "${#files[@]}" -gt 0 ]; then
+        LC_ALL=C awk "$CTX_AWK" "${files[@]}" < <(
+          printf '%s\n' "$patterns"
+          [ -z "$ticket" ] || printf '\002%s\n' "$ticket"
+          [ -z "$ticket_hits" ] || printf '%s\n' "$ticket_hits"
+        )
+      fi
+    } | jq -nRc --arg root "$root" --arg path "$path" --arg budget "$budget" --arg base "$base" --arg ticket "$ticket" --argjson sources "$sources" "$CTX_JQ_DEF $CTX_JQ_ROW $prog"
   )"
   local warn
   warn="$(printf '%s\n' "$res" | jq -r '.warn')"
@@ -303,6 +370,6 @@ ctx_index() {
   if [ "$json" = 1 ]; then
     printf '%s\n' "$res" | jq 'del(.warn)'
   else
-    printf '%s\n' "$res" | jq -r "$CTX_JQ_DEF $CTX_JQ_ROW (.docs[] | row), (.groups[] | grow)"
+    printf '%s\n' "$res" | jq -r --arg ticket "$ticket" "$CTX_JQ_DEF $CTX_JQ_ROW (.docs[] | row), (.groups[] | grow)"
   fi
 }

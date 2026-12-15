@@ -66,6 +66,7 @@ Versiones probadas en macOS (Darwin 25); CI corre en macOS y Ubuntu. Instálalas
 | Requerida                                    | bash        | 3.2.57 (3.2 o superior) |
 | Para `pr`, `list --remote`, `close --remote`, `th-review publish`, `th-review test`, `th-review mutate` | `gh`        | 2.103.3                 |
 | Opcional (indexa los worktrees nuevos)       | `codegraph` | 1.6.2                   |
+| Opcional para `th-pr-review` (el agente lee el ticket) | `jira` (jira-cli) | —            |
 
 Agentes (al menos uno): Claude Code 2.1.311 y Antigravity CLI (`agy`) 1.5.3.
 
@@ -134,9 +135,9 @@ Genera al vuelo un índice de la documentación Markdown del repo (`*.md` y `*.m
 
 | Subcomando | Qué hace | Estado |
 | --- | --- | --- |
-| `index [--path <dir>] [--budget <tokens>] [--changed [--base <rama>]] [--json]` | Lista la documentación del repo o de un subdirectorio, ordenada por ruta; si supera el presupuesto, agrupa por directorio (sin `--changed`) | disponible |
+| `index [--path <dir>] [--budget <tokens>] [--changed [--base <rama>] [--ticket <clave>]] [--json]` | Lista la documentación del repo o de un subdirectorio, ordenada por ruta; si supera el presupuesto, agrupa por directorio (sin `--changed`) | disponible |
 
-Con `--changed` (y `--base <rama>` opcional), lista solo los documentos modificados en la rama o que mencionan archivos cambiados frente a la base local, ordenados por relevancia.
+Con `--changed` (y `--base <rama>` y `--ticket <clave>` opcionales), lista solo los documentos modificados en la rama, asociados al ticket (en el historial git de la documentación o en su contenido) o que mencionan archivos cambiados frente a la base local, ordenados por relevancia.
 
 Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, poda directorios como `.git`, `node_modules`, `dist` o `.cursor` y nunca indexa archivos `.env*`. Puedes excluir más carpetas en todos tus repos con líneas `exclude <dir>` en `~/.config/th-worktools/ctx.conf` y declarar documentación que vive fuera del repo (p. ej. una wiki clonada aparte) con líneas `docs <owner>/<repo> <dir>`, que se indexan también en un worktree de PR (ejemplo en [`examples/config/ctx.conf`](examples/config/ctx.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-repo-context`, sin `disable-model-invocation` para que el modelo pueda invocarlo solo) o desde la terminal con `th-ctx index`.
 

@@ -9,8 +9,8 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 
 - **Repo:** <owner/repo> · **Rama:** `<head>` → `<base>` · **Head:** `<sha corto>` · **Base:** `<sha corto>`
 - **Revisión:** #<K> · **Fecha:** <AAAA-MM-DD>
-- **Ticket:** <clave del PR | «sin clave»>
-- **Documentación consultada:** <rutas de th-ctx | «sin documentación relacionada»>
+- **Ticket:** <clave y resumen de Jira | «sin ticket» | «sin clave»>
+- **Documentación consultada:** <rutas de th-ctx | «sin documentación relacionada»> (con clave y sin `ticket: true`, añade «sin documentos asociados al ticket»)
 
 ## Veredicto
 <2 a 4 líneas: qué hace el PR, estado general y el event sugerido (APPROVE / REQUEST_CHANGES / COMMENT).>
@@ -31,7 +31,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 - …
 
 ## Cumplimiento de especificación
-<Punto por punto contra la documentación consultada (o contra el comportamiento actual de la base): cumple / no cumple / no cubierto.>
+<Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple / no cumple / no cubierto.>
 
 ## Convenciones
 <Qué se respeta y qué no, con referencia al código existente que sirve de patrón.>
