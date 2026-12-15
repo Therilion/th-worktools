@@ -23,6 +23,11 @@ review_draft() {
   local state_file="$pr_dir/state.json"
   { [ -f "$comments_file" ] && [ -r "$comments_file" ]; } || die 4 "comments.md not found"
 
+  read_state "$state_file"
+  # without --base, keep the base already recorded: origin/HEAD could differ and make start rotate
+  if [ -z "$base_arg" ] && [ -n "$state_json" ]; then
+    base_arg="$(printf '%s' "$state_json" | jq -r '.base')"
+  fi
   resolve_base "$base_arg"
 
   local parsed
@@ -31,7 +36,6 @@ review_draft() {
 
   validate_diff_lines "refs/remotes/$base" "$parsed"
 
-  read_state "$state_file"
   require_unpublished
   local revision=1
   if [ -n "$state_json" ]; then

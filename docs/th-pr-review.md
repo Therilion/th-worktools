@@ -150,7 +150,7 @@ Valida `../comments.md`, comprueba que cada comentario en línea cae dentro de l
 
 | Flag | Efecto |
 |---|---|
-| `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Si se omite, usa la rama por defecto local (`refs/remotes/origin/HEAD`). |
+| `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Si se omite, usa la `base` guardada en `state.json` y, si no existe, la rama por defecto local (`refs/remotes/origin/HEAD`), igual que `start`. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Comprobaciones y efectos:**
@@ -194,7 +194,7 @@ Valida `../comments.md`, comprueba que cada comentario en línea cae dentro de l
 # Validar el borrador contra origin/main y ver el resultado en JSON
 th-review draft --base main --json
 
-# Validar usando la rama por defecto local (origin/HEAD)
+# Validar contra la base guardada en state.json, o la rama por defecto local (origin/HEAD)
 th-review draft
 ```
 
