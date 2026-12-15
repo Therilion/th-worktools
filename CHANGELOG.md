@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/Therilion/th-worktools/compare/v0.2.2...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* **th-pr-review:** add th-review draft and publish ([#48](https://github.com/Therilion/th-worktools/issues/48)) ([5409b1e](https://github.com/Therilion/th-worktools/commit/5409b1e4c80435f49e41c35275aaca3f30162633))
+* **th-pr-review:** add th-review mutate and restore ([#51](https://github.com/Therilion/th-worktools/issues/51)) ([06d1917](https://github.com/Therilion/th-worktools/commit/06d191797c8bacc46c9bec18bb0a72ce276d2bc8))
+* **th-pr-review:** add th-review start for re-reviews ([#55](https://github.com/Therilion/th-worktools/issues/55)) ([e532d24](https://github.com/Therilion/th-worktools/commit/e532d24bcf658e738881ede8c95249127e5ff41a))
+* **th-pr-review:** add th-review test with summarized results ([#50](https://github.com/Therilion/th-worktools/issues/50)) ([0651a30](https://github.com/Therilion/th-worktools/commit/0651a306e125a265accfdcf2fbbd6585910567a3))
+* **th-pr-review:** find Stryker configs per project in mutate ([#52](https://github.com/Therilion/th-worktools/issues/52)) ([3ddf85b](https://github.com/Therilion/th-worktools/commit/3ddf85b4b274ee6860a9d3021ce7cbe0c7899914))
+* **th-repo-context:** add --ticket to th-ctx and Jira to th-pr-review ([#54](https://github.com/Therilion/th-worktools/issues/54)) ([fdf576a](https://github.com/Therilion/th-worktools/commit/fdf576a59182001a35f74dc1914edffab28f826e))
+* **th-repo-context:** index docs dirs declared in ctx.conf ([#53](https://github.com/Therilion/th-worktools/issues/53)) ([b04e6e2](https://github.com/Therilion/th-worktools/commit/b04e6e225da37a61868c15d9d5f8d269a14f38d4))
+
+
+### Bug Fixes
+
+* **th-pr-review:** keep the recorded base in draft without --base ([#56](https://github.com/Therilion/th-worktools/issues/56)) ([f8cab9e](https://github.com/Therilion/th-worktools/commit/f8cab9e737165579f328d2eb685bc7d6e835b00a))
+
 ## [0.2.2](https://github.com/Therilion/th-worktools/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 
