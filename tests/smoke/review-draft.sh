@@ -490,7 +490,7 @@ cmp -s "$TMP/st19.pend" "$PR_DIR/state.json" || fail "$name: modificó state.jso
 cmp -s "$TMP/draft19.orig" "$PR_DIR/comments.draft.md" || fail "$name: modificó comments.draft.md pendiente"
 pass "$name"
 
-name="--base explícito usa origin/<base>, base inexistente sale con 4 y sin --base usa refs/remotes/origin/HEAD; sin network"
+name="--base explícito usa origin/<base>, base inexistente sale con 4 y sin --base usa la base de state.json o refs/remotes/origin/HEAD; sin network"
 setup_pr_worktree 20
 # gh falso que falla si es llamado, y remote URL inalcanzable para asegurar cero red
 mkdir -p "$TMP/bin20"
@@ -525,8 +525,14 @@ run_review "$PR_CODE" draft --base develop --json
 [ "$rc" = 0 ] || fail "$name: base develop: exit=$rc: [$err]"
 [ "$(jq -r '.base' "$PR_DIR/state.json")" = "develop" ] || fail "$name: base develop state=[$(cat "$PR_DIR/state.json")]"
 
-# 4) sin origin/HEAD y sin --base sale con 4
+# 4) sin origin/HEAD y sin --base: usa la base guardada en state.json (develop)
 git -C "$PR_CODE" symbolic-ref -d refs/remotes/origin/HEAD
+run_review "$PR_CODE" draft --json
+[ "$rc" = 0 ] || fail "$name: base guardada: exit=$rc: [$err]"
+[ "$(jq -r '.base' "$PR_DIR/state.json")" = "develop" ] || fail "$name: base guardada state=[$(cat "$PR_DIR/state.json")]"
+
+# 5) sin state.json, sin origin/HEAD y sin --base sale con 4
+rm "$PR_DIR/state.json"
 run_review "$PR_CODE" draft
 [ "$rc" = 4 ] || fail "$name: sin origin/HEAD: exit=$rc, esperado 4: [$err]"
 [ "$err" = "th-review: no default branch for origin; pass --base" ] || fail "$name: sin origin/HEAD: msg=[$err]"
