@@ -602,6 +602,25 @@ run_review "$PR_CODE" publish
 [ "$err" = "th-review: review already published: $url14; run th-review start for a new revision" ] || fail "$name: publish msg=[$err]"
 pass "$name"
 
+name="sin --base usa la base guardada en state.json (develop) y no rota aunque origin/HEAD apunte a main"
+setup_pr_worktree 16
+git -C "$PR_REPO" commit -q --allow-empty -m "develop"
+git -C "$PR_REPO" update-ref refs/remotes/origin/develop HEAD
+printf 'cambio\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" add app.txt
+git -C "$PR_CODE" commit -q -m "cambio"
+printf '# Informe 1\n' > "$PR_DIR/report.md"
+printf -- '---\nevent: COMMENT\n---\n\n## Inline\n\n### app.txt:1\n\nOk.\n\n## Summary\n\nResumen.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base develop
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+cp "$PR_DIR/state.json" "$TMP/st16.orig"
+run_review "$PR_CODE" start --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc: [$err]"
+printf '%s' "$out" | jq -e '.revision == 1 and .rotated == false' >/dev/null || fail "$name: JSON=[$out]"
+cmp -s "$TMP/st16.orig" "$PR_DIR/state.json" || fail "$name: modificó state.json"
+{ [ -f "$PR_DIR/report.md" ] && [ -f "$PR_DIR/comments.draft.md" ]; } || fail "$name: movió report.md o borró el borrador"
+pass "$name"
+
 name="salida sin --json: stdout vacío y línea de stderr exacta en creada, sin cambios y rotada"
 setup_pr_worktree 15
 # Creada

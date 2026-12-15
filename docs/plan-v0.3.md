@@ -119,7 +119,7 @@ th-review restore [--yes] [--json]
 
 Se ejecuta desde dentro de `pr-reviews/pr-<n>/code`. El PR se resuelve desde el worktree: la rama es `review/pr-<n>` y la ruta es `pr-reviews/pr-<n>/code`, con la misma `<n>`. Si no, sale con `4` (`not a PR worktree; open it with th-wt pr <n>`).
 
-`--base <rama>` es la base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Sin él, la rama por defecto local, como en `th-ctx`. El agente la pasa siempre: la saca de `pr.base` en el JSON de `th-wt pr`.
+`--base <rama>` es la base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Sin él, la rama por defecto local, como en `th-ctx`; en `start`, la `base` de `state.json` si existe, para no rotar por una base distinta. El agente la pasa siempre: la saca de `pr.base` en el JSON de `th-wt pr`.
 
 **Códigos de salida** (§5 de `plan-v0.1.md`): `0` OK · `1` error (incluido fallo de instalación en `test`/`mutate`, o fallo de Stryker / `mutation.json` ausente en `mutate`) · `2` uso incorrecto · `3` falta `git` o `jq`; `gh` en `publish`, `test` o `mutate`; el gestor de paquetes en `test`/`mutate`; el ejecutable de `deps-prefix` en `test`/`mutate`; o `node` en `mutate --yes` · `4` precondición: no es un worktree de PR, `comments.md`, `state.json` o `review.conf` inválidos, `code/` con cambios en `draft`, `publish` o `mutate` (§7.1), PR de un fork en `test`/`mutate`, sin lockfile/script/Stryker en `test`/`mutate`, `HEAD` movido o sin reflog en `restore`, sin borrador en `publish`, review ya publicada, `.v<K>` ya existente en `start`, GitHub rechaza la review (p. ej. aprobar tu propio PR).
 
@@ -233,19 +233,21 @@ Registro de las revisiones de un PR, con la forma del `.state.json` de `pr-revie
 
 Cuando el PR recibe commits o la base avanza, se revisa **solo lo nuevo**, como en `pr-review`. `th-wt pr` no actualiza un worktree de PR, así que el flujo es:
 
-1. `th-wt close review/pr-<n>`: quita `code/` y conserva `report.md`, `comments.md` y `state.json`.
-2. `th-wt pr <n>`: abre el head actual y trae la base al día.
-3. `th-review start --base <base> --json`:
+1. `th-wt close review/pr-<n>`, desde el checkout del repo (no desde `code/`: `close` rechaza cerrar el worktree en el que está): quita `code/` y conserva `report.md`, `comments.md` y `state.json`.
+2. `th-wt pr <n>`, también desde el checkout: abre el head actual y trae la base al día.
+3. `th-review start --base <base> --json`, desde el nuevo `code/`:
    - Sin `state.json`: lo crea con la revisión 1 (`head_sha: null`, `base_sha: null`).
    - **Rota** si la revisión vigente ya tiene `head_sha` (corrió `draft`) y además se publicó (o quedó pendiente), o su `head_sha` no es el `HEAD` del worktree, o su `base_sha` no es el de `origin/<base>`. Rotar: comprueba primero colisiones con un `.v<K>` ya existente (`report.v<K>.md` si existe `report.md`, o `comments.v<K>.md` si existe `comments.md`; colisión → `4`, sin cambiar nada), luego renombra `report.md` y `comments.md` (los que existan) a `report.v<K>.md` y `comments.v<K>.md` (K = revisión vigente), borra `comments.draft.md` y después escribe `state.json` (renombrar antes de escribir `state.json` permite recuperar si falla la escritura): pasa `current` a `history` y abre la revisión K+1 con `head_sha: null` y `base_sha: null`.
    - Si no (revisión sin `draft`, o misma revisión sin publicar y sobre el mismo código): no cambia nada. Por eso se puede ejecutar siempre y repetir.
    - `--json`: `{ "revision": <n>, "rotated": true|false, "previous": null | { "revision", "head_sha", "base_sha", "report", "comments", "published", "review_url" } }`. `previous` es la última entrada de `history`, haya rotado o no; `report` y `comments` son las rutas absolutas de `report.v<K>.md` y `comments.v<K>.md` si existen, o `null` si no. Solo renombra (lo único que borra es el borrador), así que no pide `--yes`.
-4. El agente revisa dos mitades, y las dos cuentan:
+4. Si la revisión anterior se publicó o quedó pendiente (`previous.published` es `true` o `previous.review_url` no es `null`), el agente revisa dos mitades, y las dos cuentan:
    - lo que cambió el PR: `git diff <previous.head_sha>..HEAD`;
    - lo que avanzó la base: `git diff <previous.base_sha>..origin/<base>`, limitado a los archivos del PR y a lo que consumen. Si la base avanzó, el informe lo dice aunque no haya hallazgos.
 
    Si un sha anterior ya no está en local (p. ej. tras un force-push), revisa el PR completo y lo dice en el informe.
-5. El informe nuevo lleva `## Cambios respecto a la revisión anterior`: qué cambió, qué hallazgos se resolvieron y cuáles críticos o mayores siguen pendientes. Los hallazgos anteriores no se repiten, salvo los críticos o mayores sin resolver, como «pendiente de la revisión anterior».
+
+   Si la revisión anterior solo llegó a borrador (`start` también rota cuando el head o la base se movieron), el autor nunca vio sus hallazgos: el agente revisa el PR completo, usa `previous.report` como referencia y mantiene los hallazgos que sigan vigentes.
+5. El informe nuevo lleva `## Cambios respecto a la revisión anterior`: qué cambió, qué hallazgos se resolvieron y cuáles críticos o mayores siguen pendientes. Si la revisión anterior se publicó o quedó pendiente, sus hallazgos no se repiten, salvo los críticos o mayores sin resolver, como «pendiente de la revisión anterior».
 
 `start` va en el paso 1 del `SKILL.md`, siempre, desde la historia 6. En las historias 1 a 5, `draft` crea `state.json` con la revisión 1, y un segundo intento de publicar sale con `4`.
 

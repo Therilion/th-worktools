@@ -25,7 +25,7 @@ Usage: th-review start [--base <branch>] [--json]
 Run from inside a PR worktree (pr-reviews/pr-<n>/code on branch review/pr-<n>).
 
 start    Open or rotate the review state for a new revision (creates state.json or archives the previous revision). Offline.
-  --base <branch>  Base branch to compare against (default: local refs/remotes/origin/HEAD).
+  --base <branch>  Base branch to compare against (default: the base in state.json, else local refs/remotes/origin/HEAD).
   --json           Write one JSON object to stdout: {revision, rotated, previous}.
 
 draft    Validate comments.md against the PR diff, warn on length limits, record state.json and save comments.draft.md. Offline.

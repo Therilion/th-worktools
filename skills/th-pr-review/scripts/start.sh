@@ -17,10 +17,13 @@ review_start() {
   done
 
   resolve_pr_worktree
-  resolve_base "$base_arg"
-
   local state_file="$pr_dir/state.json"
   read_state "$state_file"
+  # without --base, keep the base already recorded: origin/HEAD could differ and force a rotation
+  if [ -z "$base_arg" ] && [ -n "$state_json" ]; then
+    base_arg="$(printf '%s' "$state_json" | jq -r '.base')"
+  fi
+  resolve_base "$base_arg"
 
   local created=0 rotated=0 prev_rev_moved="" rev_after today head_sha
   if [ -z "$state_json" ]; then

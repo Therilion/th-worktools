@@ -34,7 +34,7 @@
 
 Flujo habitual:
 
-1. Abrir el PR con `th-wt pr <n>` (o cerrar `review/pr-<n>` y volver a abrirlo si hay commits nuevos), trabajar desde `pr-reviews/pr-<n>/code` y ejecutar `th-review start --base <base> --json` (crea `state.json` o rota la revisión anterior a `report.v<K>.md` y `comments.v<K>.md` si corresponde).
+1. Abrir el PR con `th-wt pr <n>` (o cerrar `review/pr-<n>` y volver a abrirlo si hay commits nuevos, las dos cosas desde el checkout del repo y no desde `code/`), trabajar desde `pr-reviews/pr-<n>/code` y ejecutar `th-review start --base <base> --json` (crea `state.json` o rota la revisión anterior a `report.v<K>.md` y `comments.v<K>.md` si corresponde).
 2. Buscar la clave del ticket en `pr.head`, el título o la descripción del PR y consultar la documentación relacionada con `th-ctx index --changed --base <base> [--ticket <clave>] --json` (sin clave, se omite `--ticket` y en `report.md` se anota «sin clave»; si ningún documento sale con `ticket: true`, se anota «sin documentos asociados al ticket», sin que sea un fallo del PR).
 3. Si hay clave y `jira` (`jira-cli`, cliente opcional que ejecuta el agente y no `th-review`) está disponible en el `PATH`, consultar el ticket con `jira issue view <clave> --plain --comments 5 </dev/null` (si falta o falla, seguir sin ticket anotando «sin ticket» en `report.md`).
 4. Si el PR es del propio repo, revisar el plan con `th-review test --base <base>` y correr los tests con `th-review test --base <base> --yes` (o `--script <nombre>` si aplica).
@@ -75,7 +75,7 @@ Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si
 
 | Flag | Efecto |
 |---|---|
-| `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Si se omite, usa la rama por defecto local (`refs/remotes/origin/HEAD`). |
+| `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Si se omite, usa la `base` guardada en `state.json` y, si no existe, la rama por defecto local (`refs/remotes/origin/HEAD`), para no rotar por una base distinta. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Comprobaciones y efectos:**
