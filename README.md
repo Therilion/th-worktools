@@ -2,7 +2,7 @@
 
 Kit personal de skills y scripts para agentes de código, compatible con **Claude Code** y **Antigravity CLI**. Sigue el estándar Agent Skills (`SKILL.md`) y funciona en macOS y Linux.
 
-> **Estado:** v0.1 (`th-worktree`) y v0.2 (`th-repo-context`) completas; v0.3 (`th-pr-review`) en curso con el flujo básico de revisión, tests resumidos, mutation testing, restauración y publicación (`draft`, `test`, `mutate`, `restore` y `publish`). `install.sh` instala el kit y `verify.sh` comprueba la instalación.
+> **Estado:** v0.1 (`th-worktree`), v0.2 (`th-repo-context`) y v0.3 (`th-pr-review`) completas (`start`, `draft`, `test`, `mutate`, `restore` y `publish`). `install.sh` instala el kit y `verify.sh` comprueba la instalación.
 
 ## Principios
 
@@ -143,12 +143,13 @@ Es de solo lectura y no usa la red: no escribe nada en el repo ni en caché, pod
 
 La referencia completa (extracción, salida `--json` y códigos de salida) está en [`docs/th-repo-context.md`](docs/th-repo-context.md).
 
-## v0.3: `th-pr-review` (en curso)
+## v0.3: `th-pr-review`
 
 Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.md`) y una review editable con comentarios en línea (`comments.md`), valida que las líneas pertenezcan al diff y publica una sola review en GitHub tras revisar tus ediciones.
 
 | Subcomando | Qué hace | Estado |
 | --- | --- | --- |
+| `start [--base <rama>] [--json]` | Abre la revisión actual o versiona la anterior (`report.v<K>.md`, `comments.v<K>.md`) en `state.json` cuando cambia el PR, la base o ya se publicó (sin red) | disponible |
 | `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) | disponible |
 | `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) | disponible |
 | `test [--base <rama>] [--script <nombre>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx corre `nx affected -t test` con `NX_NO_CLOUD=true` y `NX_DAEMON=false`, o `--script` para scripts concretos), guardando la salida en `tests.log` (o `tests.mutant.log` si `code/` tiene cambios) y devolviendo un resumen corto (opcional `deps-prefix` en `review.conf`) | disponible |
@@ -168,8 +169,8 @@ La referencia completa (formato de `comments.md`, `state.json`, salida `--json` 
 | v0.3    | `th-pr-review`: revisión de PRs con mutation testing limitado al diff     |
 | v0.4    | `th-integration-context`: contexto compartido entre repos                 |
 
-Cada versión de la tabla es una línea de releases: la v0.3 empieza en `v0.3.0` (fijada con `Release-As`, ver [Versiones](#versiones)). Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como `v0.2.x`.
+Cada versión de la tabla es una línea de releases que empieza en `vX.Y.0` (fijada con `Release-As`, ver [Versiones](#versiones)). Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como patch de la línea anterior.
 
-El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md), [`docs/plan-v0.2.md`](docs/plan-v0.2.md) y, para la v0.3, en [`docs/plan-v0.3.md`](docs/plan-v0.3.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de la versión en curso están en [`docs/ideas.md`](docs/ideas.md).
+El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md), [`docs/plan-v0.2.md`](docs/plan-v0.2.md) y [`docs/plan-v0.3.md`](docs/plan-v0.3.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de cada versión están en [`docs/ideas.md`](docs/ideas.md).
 
 Las ramas de cada historia se integran en `main` con un merge commit hasta la historia 5; a partir de la historia 6 se integran con squash.

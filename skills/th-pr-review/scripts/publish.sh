@@ -22,17 +22,20 @@ review_publish() {
 
   local draft_file="$pr_dir/comments.draft.md"
   { [ -n "$state_json" ] && [ -f "$draft_file" ] && [ -r "$draft_file" ]; } || die 4 "no draft; run th-review draft first"
+  local state_head_sha
+  state_head_sha="$(printf '%s' "$state_json" | jq -r '.current.head_sha // ""')"
+  [ -n "$state_head_sha" ] || die 4 "no draft; run th-review draft first"
 
   local comments_file="$pr_dir/comments.md"
   { [ -f "$comments_file" ] && [ -r "$comments_file" ]; } || die 4 "comments.md not found"
 
   local state_base_sha
-  state_base_sha="$(printf '%s' "$state_json" | jq -r '.current.base_sha')"
+  state_base_sha="$(printf '%s' "$state_json" | jq -r '.current.base_sha // ""')"
   [ -n "$state_base_sha" ] || die 4 "state.json is not valid; fix or remove it"
 
   local head_sha
   head_sha="$(git -C "$pr_code_dir" rev-parse HEAD)" || die 1 "cannot resolve HEAD"
-  [ "$head_sha" = "$(printf '%s' "$state_json" | jq -r '.current.head_sha')" ] || die 4 "HEAD moved since the draft; run th-review draft again"
+  [ "$head_sha" = "$state_head_sha" ] || die 4 "HEAD moved since the draft; run th-review draft again"
 
   local parsed rc=0
   parsed="$(parse_comments_md "$comments_file")" || rc=$?

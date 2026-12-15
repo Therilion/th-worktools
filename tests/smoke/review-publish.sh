@@ -149,13 +149,13 @@ jq '.current.event = "COMMENT" | .current.published = true | .current.review_url
 mv "$TMP/st10.json" "$PR_DIR/state.json"
 run_review "$PR_CODE" publish
 [ "$rc" = 4 ] || fail "$name: publicada: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/10#pullrequestreview-1" ] || fail "$name: publicada: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/10#pullrequestreview-1; run th-review start for a new revision" ] || fail "$name: publicada: msg=[$err]"
 
 jq '.current.event = null | .current.published = false | .current.review_url = "https://github.com/acme/demo/pull/10#pullrequestreview-2"' "$PR_DIR/state.json" > "$TMP/st10.json"
 mv "$TMP/st10.json" "$PR_DIR/state.json"
 run_review "$PR_CODE" publish
 [ "$rc" = 4 ] || fail "$name: pendiente: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/10#pullrequestreview-2" ] || fail "$name: pendiente: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/10#pullrequestreview-2; run th-review start for a new revision" ] || fail "$name: pendiente: msg=[$err]"
 [ ! -e "$TMP/gh.calls" ] || fail "$name: llamó a gh"
 pass "$name"
 
@@ -479,7 +479,7 @@ jq -e '
 rm -f "$TMP/gh.calls"
 run_review "$PR_CODE" publish --yes
 [ "$rc" = 4 ] || fail "$name: segundo intento: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/18#pullrequestreview-101" ] || fail "$name: segundo intento: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/18#pullrequestreview-101; run th-review start for a new revision" ] || fail "$name: segundo intento: msg=[$err]"
 [ ! -e "$TMP/gh.calls" ] || fail "$name: segundo intento llamó a gh"
 
 # APPROVE sin ## Summary omite body del payload y sin --json imprime URL en stderr
@@ -552,7 +552,7 @@ jq -e '
 rm -f "$TMP/gh.calls"
 run_review "$PR_CODE" publish --yes
 [ "$rc" = 4 ] || fail "$name: segundo intento: exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/20#pullrequestreview-202" ] || fail "$name: segundo intento: msg=[$err]"
+[ "$err" = "th-review: review already published: https://github.com/acme/demo/pull/20#pullrequestreview-202; run th-review start for a new revision" ] || fail "$name: segundo intento: msg=[$err]"
 [ ! -e "$TMP/gh.calls" ] || fail "$name: segundo intento llamó a gh"
 pass "$name"
 

@@ -383,15 +383,17 @@ read_state() {
     and (.base | type == "string")
     and (.current | (
       type == "object"
-      and (.revision | type == "number")
-      and (.head_sha | type == "string")
-      and (.base_sha | type == "string")
+      and (.revision | type == "number" and floor == . and . >= 1)
+      and has("head_sha") and ((.head_sha == null) or (.head_sha | type == "string"))
+      and has("base_sha") and ((.base_sha == null) or (.base_sha | type == "string"))
+      and ((.head_sha == null) == (.base_sha == null))
       and (.date | type == "string")
       and has("event") and ((.event == null) or (.event | type == "string"))
       and (.published | type == "boolean")
       and has("review_url") and ((.review_url == null) or (.review_url | type == "string"))
     ))
     and (.history | type == "array")
+    and all(.history[]; type == "object" and (.revision | type == "number" and floor == . and . >= 1))
   ' "$file" >/dev/null 2>&1 || die 4 "state.json is not valid; fix or remove it"
   # shellcheck disable=SC2034 # read by callers
   state_json="$(jq -c '.' "$file")"
@@ -404,7 +406,7 @@ require_unpublished() {
   is_pub="$(printf '%s' "$state_json" | jq -r 'if .current.published == true or .current.review_url != null then "1" else "0" end')"
   if [ "$is_pub" = 1 ]; then
     rev_url="$(printf '%s' "$state_json" | jq -r '.current.review_url // ""')"
-    die 4 "review already published: $rev_url"
+    die 4 "review already published: $rev_url; run th-review start for a new revision"
   fi
 }
 

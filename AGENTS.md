@@ -1,6 +1,6 @@
 # th-worktools — agent instructions
 
-Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antigravity CLI. v0.1 shipped the `th-worktree` skill plus `install.sh`, `verify.sh` and CI, and v0.2 shipped `th-repo-context`. Current version: v0.3 (in progress), with the `th-pr-review` skill.
+Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antigravity CLI. v0.1 shipped the `th-worktree` skill plus `install.sh`, `verify.sh` and CI, v0.2 shipped `th-repo-context`, and v0.3 shipped the `th-pr-review` skill.
 
 - Before changing anything, read `docs/plan-v0.1.md` (principles and conventions for every skill), `docs/plan-v0.2.md` (`th-repo-context`) and `docs/plan-v0.3.md` (`th-pr-review`). The decisions live there; don't reopen them without asking. Bare `§n` references below are to `plan-v0.1.md`.
 
@@ -29,6 +29,7 @@ Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antig
 
 - Don't commit or push on your own initiative; only when asked.
 - Commit messages follow Conventional Commits (`feat`, `fix`, `refactor`, `docs`, `test`, `chore`), in English, with a subject of 72 characters max.
-- Story branches are merged into `main` with a merge commit up to v0.1 story 5; from v0.1 story 6 (backlog #6) on, including every v0.2 story, with squash (so keep the PR title in Conventional Commits format).
+- Story branches are merged into `main` with a merge commit up to v0.1 story 5; from v0.1 story 6 (backlog #6) on, including every v0.2 and v0.3 story, with squash (so keep the PR title in Conventional Commits format).
 - v0.2: don't merge the release-please PR until story 3, whose squash commit carries `Release-As: 0.2.0` (§2 of `plan-v0.2.md`).
+- v0.3: don't merge the release-please PR until story 6, whose squash commit carries `Release-As: 0.3.0` (§2 of `plan-v0.3.md`).
 - Never add `Co-Authored-By` or any AI attribution, in commits or PRs.
