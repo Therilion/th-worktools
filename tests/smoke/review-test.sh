@@ -67,6 +67,11 @@ if [ -f "$TMP/pm.$phase.hang" ]; then
   echo $! > "$TMP/pm.$phase.child_pid"
   wait
 fi
+if [ -f "$TMP/pm.$phase.hang_noterm" ]; then
+  (trap '' TERM; exec sleep 32) &
+  echo $! > "$TMP/pm.$phase.child_pid"
+  wait
+fi
 if [ -f "$TMP/pm.$phase.after" ]; then
   cat "$TMP/pm.$phase.after"
 fi
@@ -127,7 +132,7 @@ reset_fakes() {
     "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" "$TMP/pm.install.nx" \
     "$TMP/pm.install.sleep" "$TMP/pm.install.hang" "$TMP/pm.install.after" "$TMP/pm.install.child_pid" \
     "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" "$TMP/pm.test.touch" \
-    "$TMP/pm.test.sleep" "$TMP/pm.test.hang" "$TMP/pm.test.after" "$TMP/pm.test.child_pid" \
+    "$TMP/pm.test.sleep" "$TMP/pm.test.hang" "$TMP/pm.test.after" "$TMP/pm.test.child_pid" "$TMP/pm.test.hang_noterm" \
     "$HOME/.config/th-worktools/review.conf"
 }
 
@@ -1111,4 +1116,78 @@ if kill -0 "$child_pid" 2>/dev/null; then
   kill -KILL "$child_pid" 2>/dev/null || true
   fail "$name: hijo sleep ($child_pid) sigue vivo tras SIGKILL"
 fi
+pass "$name"
+
+# 35. un hijo que ignora SIGTERM muere con SIGKILL tras la gracia de 2 s
+name="plazo vence con un hijo que ignora SIGTERM: lo mata con SIGKILL tras 2 s"
+reset_fakes
+setup_pr_worktree 35
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+: > "$TMP/pm.test.hang_noterm"
+
+run_review "$PR_CODE" test --timeout 2 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 124 and .timed_out == true' >/dev/null || fail "$name: JSON=[$out]"
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo que ignora SIGTERM ($child_pid) sigue vivo"
+fi
+pass "$name"
+
+# 36. instalación y tests comparten un único plazo
+name="instalación y tests comparten el plazo: la instalación de 2 s deja menos de 3 s a los tests"
+reset_fakes
+setup_pr_worktree 36
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '2\n' > "$TMP/pm.install.sleep"
+: > "$TMP/pm.test.hang"
+
+run_review "$PR_CODE" test --timeout 3 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.timed_out == true and .seconds < 3' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 37. SIGKILL a th-review con plazo no deja hijos ni el marcador temporal
+name="SIGKILL a th-review con plazo no deja hijos vivos ni th-timeout.* en TMPDIR"
+reset_fakes
+setup_pr_worktree 37
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+: > "$TMP/pm.test.hang"
+mkdir -p "$TMP/rwd-tmp"
+
+(cd "$PR_CODE" && TMPDIR="$TMP/rwd-tmp" exec "$REVIEW" test --timeout 60 --yes --json >/dev/null 2>"$TMP/review.err") &
+rev_pid=$!
+
+waited=0
+while [ ! -s "$TMP/pm.test.child_pid" ] && [ "$waited" -lt 50 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+[ -s "$TMP/pm.test.child_pid" ] || { kill -KILL "$rev_pid" 2>/dev/null || true; fail "$name: no creó child_pid"; }
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+
+kill -KILL "$rev_pid" 2>/dev/null || true
+wait "$rev_pid" 2>/dev/null || true
+
+waited=0
+while kill -0 "$child_pid" 2>/dev/null && [ "$waited" -lt 40 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo sleep ($child_pid) sigue vivo tras SIGKILL"
+fi
+left="$(find "$TMP/rwd-tmp" -name 'th-timeout.*' 2>/dev/null)"
+[ -z "$left" ] || fail "$name: quedó el marcador: [$left]"
 pass "$name"

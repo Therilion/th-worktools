@@ -53,8 +53,10 @@ Orden recomendado: primero los fallos de `th-worktree` (1 y 2), luego `th-pr-rev
 - `--timeout <s>` en los dos subcomandos, con el valor por defecto de §1, validado como entero `>= 0` (si no, sale con `2`).
 - Al vencer:
   - durante la instalación, sale con `1` (`<pm> install timed out after <s>s; see <log>`);
-  - durante los tests o Stryker, sale con `0` y el JSON lleva `timed_out: true` y `exit: 124`. `failures` se construye igual con lo que haya en el log.
-- El `SKILL.md` deja de pedir «un timeout largo» y dice qué hacer con `timed_out: true`: avisar al usuario y sugerir el comando con `--timeout 0` en su terminal.
+  - durante los tests, sale con `0` y el JSON lleva `timed_out: true` y `exit: 124`. `failures` se construye igual con lo que haya en el log;
+  - durante Stryker, sale con `0` con el resumen parcial de las configuraciones que terminaron y `timed_out: true` (sin `exit`, que `mutate` no tiene).
+- `timed_out` va siempre en el JSON (`false` si no vence). Al vencer, `TERM` al grupo y `KILL` a los 2 s; el vigilante también mata el comando si muere `th-review`.
+- El `SKILL.md` mantiene el timeout máximo de la herramienta (Claude Code usa 120000 ms por defecto, menos que los 540 s del script) y dice qué hacer con `timed_out: true`: avisar al usuario y sugerir el comando con `--timeout 0` en su terminal.
 - Tests: un comando de test falso que duerme más que un `--timeout 1`, para comprobar que no quedan procesos hijos vivos.
 
 ### Historia 5 — Nx: `typecheck` y `lint` en `test` (~2 h)

@@ -617,6 +617,7 @@ run_with_deadline() {
     while true; do
       sleep 1
       if ! kill -0 "$parent_pid" 2>/dev/null; then
+        [ -z "$_rwd_marker" ] || rm -f "$_rwd_marker"
         kill -TERM -- -"$_rwd_cmd_pid" 2>/dev/null || true
         sleep 2
         kill -KILL -- -"$_rwd_cmd_pid" 2>/dev/null || true
