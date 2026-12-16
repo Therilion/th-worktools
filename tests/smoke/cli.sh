@@ -151,3 +151,12 @@ expect_usage_lines "th-wt: unknown subcommand: n.w" "$generic" n.w
 expect_usage_lines "th-wt: unknown subcommand: ne\\w" "$generic" 'ne\w'
 expect_usage_lines "th-wt: unknown subcommand: new"$'\n'"x" "$generic" $'new\nx'
 pass "$name"
+
+# install.sh y verify.sh no tienen ruta relativa con "/" sin "./", que cd no busca en CDPATH.
+name="con CDPATH exportado, th-wt, th-ctx y th-review arrancan por ruta relativa"
+for f in skills/th-worktree/scripts/th-wt skills/th-repo-context/scripts/th-ctx skills/th-pr-review/scripts/th-review; do
+  rc=0
+  (cd "$ROOT" && CDPATH="$TMP:." "$f" --help >/dev/null 2>"$TMP/cdpath.err") || rc=$?
+  [ "$rc" = 0 ] || fail "$name: $f: exit=$rc: [$(cat "$TMP/cdpath.err")]"
+done
+pass "$name"

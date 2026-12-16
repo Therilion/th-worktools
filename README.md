@@ -32,10 +32,10 @@ Detalle del paso 2 (`install.sh`):
   ./install.sh --link-here --yes  # lo aplica
   ```
 
-- Enlaza `~/.local/share/th-worktools` (la ruta fija que usa el `SKILL.md`) al clon, cada `skills/th-*/` en los agentes y `th-wt` en `~/.local/bin/`.
+- Enlaza `~/.local/share/th-worktools` (la ruta fija que usa el `SKILL.md`) al clon, cada `skills/th-*/` en los agentes y `th-wt`, `th-ctx` y `th-review` en `~/.local/bin/`.
 - Por defecto instala en los agentes cuyo binario está en el `PATH`: `claude` (`~/.claude/skills/`) y `agy` (`~/.gemini/config/skills/`). `--agents claude` (o `claude,agy`) elige cuáles.
 - Nunca toca una ruta que no sea del kit: la deja, instala el resto y sale con `4`. Repetirlo es seguro: lo que ya está bien sale como `ok`.
-- `th-wt` desde la terminal exige que `~/.local/bin` esté en el `PATH`.
+- Usar `th-wt`, `th-ctx` o `th-review` desde la terminal exige que `~/.local/bin` esté en el `PATH`.
 
 Detalle del paso 3 (`verify.sh`):
 

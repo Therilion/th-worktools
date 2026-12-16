@@ -1343,7 +1343,7 @@ printf '{"files":{"packages/a/src/domain/calc.ts":{"mutants":[]}}}\n' > "$TMP/pm
 run_review "$PR_CODE" mutate --yes --json
 [ "$rc" = 1 ] || fail "$name (.mjs rota): exit=$rc, esperado 1: [$err]"
 case "$err" in
-  *"th-review: failed to read stryker config: packages/b/stryker.config.mjs"*) ;;
+  *"broken second config"*"th-review: failed to read stryker config: packages/b/stryker.config.mjs; see $PR_DIR/mutation.log"*) ;;
   *) fail "$name (.mjs rota): stderr=[$err]" ;;
 esac
 [ ! -e "$PR_DIR/mutation.json" ] || fail "$name (.mjs rota): dejó mutation.json parcial"
@@ -1492,6 +1492,47 @@ child_pid="$(cat "$TMP/stryker.child.pid")"
 if kill -0 "$child_pid" 2>/dev/null; then
   kill -KILL "$child_pid" 2>/dev/null || true
   fail "$name: quedó proceso hijo vivo ($child_pid)"
+fi
+pass "$name"
+fi
+
+# 32. mutate con una stryker.config.mjs que tarda en importarse respeta --timeout 3 sin llamar a Stryker
+name="mutate con una stryker.config.mjs lenta respeta --timeout 3 sin llamar a Stryker"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+rm -f "$TMP/cfg.pid"
+setup_pr_worktree 32
+cat > "$REPO_DIR/stryker.config.mjs" <<'CFG'
+import { writeFileSync } from "node:fs";
+writeFileSync(process.env.TMP + "/cfg.pid", String(process.pid));
+await new Promise((r) => setTimeout(r, 30000));
+export default { testRunner: "vitest" };
+CFG
+git -C "$REPO_DIR" add stryker.config.mjs
+git -C "$REPO_DIR" commit -q -m "slow stryker config"
+git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
+commit_pr_change "change a.ts"
+touch "$TMP/pm.install.stryker"
+
+t0="$SECONDS"
+run_review "$PR_CODE" mutate --yes --json --timeout 3
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ $((SECONDS - t0)) -lt 15 ] || fail "$name: tardó $((SECONDS - t0))s"
+printf '%s' "$out" | jq -e '.timed_out == true and .mutated == [] and (has("exit") | not)' >/dev/null || fail "$name: JSON=[$out]"
+case "$err" in
+  *"th-review: stryker timed out after 3s; log: $PR_DIR/mutation.log"*) ;;
+  *) fail "$name: faltó aviso de timeout en stderr=[$err]" ;;
+esac
+! grep -q ' exec ' "$TMP/pm.calls" || fail "$name: llamó a Stryker: [$(cat "$TMP/pm.calls")]"
+[ -f "$TMP/cfg.pid" ] || fail "$name: no lanzó node"
+if kill -0 "$(cat "$TMP/cfg.pid")" 2>/dev/null; then
+  kill -KILL "$(cat "$TMP/cfg.pid")" 2>/dev/null || true
+  fail "$name: quedó node vivo"
 fi
 pass "$name"
 fi

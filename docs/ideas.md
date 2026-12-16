@@ -19,6 +19,9 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-wt close`: el plan no ve worktrees con submódulos; promete borrar y `--yes` sale con 4.
 - `th-wt close` de una rama huérfana sin commits (`worktree add --orphan`): sale con 4 «no worktree» aunque `list` la muestra.
 - `th-wt close`/`checkout`: tratar como en uso las ramas que un `git rebase --update-refs` a medias va a mover (`rebase-merge/update-refs`); hoy solo se miran `head-name` y `BISECT_START`.
+- `th-wt close --yes` desde dentro del worktree: compara `pwd -P` con la ruta como texto; en APFS, con el shell dentro del worktree con otras mayúsculas (`/users/…`), no lo detecta, borra el directorio actual y sale con `0` diciendo que la rama «moved while closing». Usar `is_same_or_ancestor` (`-ef`), que ya está en `lib.sh`.
+- `th-wt new`/`checkout`/`pr` con un symlink roto en la ruta destino: `[ ! -e ]` lo da por libre, así que consulta `origin` y luego `git worktree add` falla con `1`, en vez de salir offline con `4` (`destination already exists`). Comprobar también `-L`, como `install.sh` y `link.sh`.
+- `th-wt new` consulta `origin` (`ls-remote`) antes de mirar si la rama ya existe en local: sin red, `th-wt new main` sale con «cannot read origin» en vez de «branch already exists». Comprobar `refs/heads/<rama>` primero, como `pr.sh`.
 
 ### `list --remote` y red
 
@@ -60,6 +63,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-ctx index`: casos de markdown fuera de lo que cubre el plan §5: un BOM UTF-8 al inicio del archivo (rompe el título y, antes de `---`, el front matter); el código con sangría de 4 espacios (hoy se trata como markdown y su `# …` puede salir como título); los encabezados setext (`===` / `---`); y, en el front matter, comentarios YAML (`title: Foo # c`) y bloques escalares (`title: >`). Y: cualquier fallo de `git rev-parse` se informa como «not a git repository» y se oculta el stderr de git (p. ej. `safe.directory`); y, sin verificar, un `awk` que cuente caracteres UTF-8 bajo `LC_ALL=C` (el onetrue-awk de segunda edición de Homebrew) subestimaría `tokens`.
 - `th-ctx index --changed`: si un archivo de la raíz se mueve a un subdirectorio con el mismo nombre (p. ej. `package.json` → `app/package.json`), su nombre viejo deja de ser único y ya no se busca (regla de archivos de la raíz, §7.2 de `plan-v0.2.md`), así que los documentos que citaban el archivo movido no salen.
 - `th-ctx index --changed`: ordenar al final los documentos que solo entran por enlazar a otro documento que la rama modificó (el enlace dice poco del impacto), sin quitarlos: si la rama borra o renombra ese documento, el enlace queda roto.
+- `th-ctx index` y mayúsculas en APFS: `target_allowed` (symlinks no versionados y líneas `docs` de `ctx.conf`) y `ctx_docs_covered` comparan rutas como texto. Un symlink `escape -> ~/projects` en un repo de `~/Projects/repo` indexa fuera del repo; `docs … /users/<yo>/wiki` con `HOME=/Users/<yo>` se rechaza con `4`; y una `.wiki` y un `docs` con distintas mayúsculas se indexan dos veces. Comparar por identidad de archivo (`-ef`), como `is_same_or_ancestor` de `th-worktree`.
 
 ## `th-pr-review`
 
@@ -68,22 +72,28 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
 - `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
 - `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
+- `th-review test`: `emit_failures` recorre la salida de los tests tres veces (`Failed tasks:`, marcas y últimas 20 líneas); con un log de varios MB, hacerlo en una sola pasada de `awk`. Igual en `draft`/`publish`: `check_word_limits` y `validate_diff_lines` lanzan ~5 procesos (`jq`, `awk`) por comentario; validar todos en un solo `jq` y un solo `awk`.
+- `th-review`: `start.sh` y `draft.sh` repiten la plantilla inicial de `state.json` (`jq -n`, ~20 líneas); extraer un `new_state_json` a `lib.sh` para que no se desincronicen.
 
 ## Instalación, CI y releases
 
 - `install.sh`: soportar más agentes: Pi y GitHub Copilot (hoy solo `claude` y `agy`).
 - `install.sh --link-here` desde un worktree: detectarlo (`git rev-parse --git-dir` distinto de `--git-common-dir`) y salir con `4`; hoy solo lo advierte el README.
+- `install.sh`: un symlink válido a un archivo regular en `~/.local/share/th-worktools` sale como «broken symlink» (`[ -L ] && [ ! -d ]`); reservar ese mensaje para `[ -L ] && [ ! -e ]`.
+- `resolve` (`lib.sh` de la raíz): con un symlink que apunta a una entrada directa de `/` (p. ej. `-> /opt`), `${p%/*}` queda vacío y `cd -P ""` se queda en `$PWD`; el aviso «points outside the kit» muestra una ruta falsa. Usar `cd -P "${d:-/}"`.
 - Un instalador que descargue el proyecto y copie solo lo necesario, en vez de enlazar un clon (hoy `install.sh --link-here` deja el kit atado al clon).
 - `install.sh`: ofrecer instalar codegraph si no está instalado, con un flag explícito (p. ej. `--with-codegraph`), sin prompts y sin volverlo obligatorio: el kit sigue funcionando sin él.
 - Versionar cada skill por separado con release-please: un paquete por skill en `release-please-config.json` (tag `<skill>-vX.Y.Z` y changelog propio) y `exclude-paths` en el paquete raíz. Mientras `install.sh` instale el kit completo, esa versión solo informa.
 - Lint de skills más estricto: comprobar `description` y `disable-model-invocation` en los skills con efectos secundarios.
-- CI: shellcheck usa la versión que trae `ubuntu-latest` (0.9) y en local la 0.11; fijar la versión (binario descargado con checksum) si un aviso nuevo hace diferir ambos.
+- CI: shellcheck usa la versión que trae `ubuntu-latest` (0.9) y en local la 0.11; fijar la versión (binario descargado con checksum) si un aviso nuevo hace diferir ambos. Ya pasa con la 0.12: `SC2337` marca 53 `printf … | grep -q` y `cmd | grep -q` en 13 archivos de `tests/smoke/` (con `pipefail`, el `SIGPIPE` del lado izquierdo puede hacer fallar la aserción). Cambiarlos por `grep -q … <<<"$var"` y `grep -q … < <(cmd)`, que valen en Bash 3.2 y en la 0.9.
 - Test de `list --remote` con el fetch fallando: fuerza el fallo con un archivo `.lock`, que solo bloquea con el backend de refs `files`. Cuando `reftable` sea el predeterminado de git, condicionarlo con `git rev-parse --show-ref-format` o buscar otra forma de hacer fallar el fetch.
 
 ## Transversal
 
 - Unificar la configuración de los skills: hoy `th-worktree` lee `repos/<owner>[/<repo>].conf`, `th-ctx` su propio `ctx.conf` global (solo `exclude` y `docs`) y `th-review` su propio `review.conf` global (`deps-prefix <owner> <comando>`, duplicado del `.conf` de `th-worktree`), porque los skills no comparten archivos. Un formato común permitiría exclusiones o prefijos por repo u organización en un solo lugar, y que `th-ctx index` leyera el `.conf` de `th-worktree` (también el de la organización) para indexar sus enlaces aunque estén fuera de las rutas habituales. Hay que decidir quién define y valida el formato: hoy `th-wt` rechaza con `4` toda acción que no conoce.
 - Varias cuentas o hosts de GitHub: hoy `list --remote` consulta `gh` con `owner/repo` (github.com, o `GH_HOST` para Enterprise) y no entiende alias SSH. Idea: un configurador propio de multicuentas (una o varias keys por cuenta) en el directorio de configuración, que resuelva cuenta y host por repo. Además, `th-review` (`resolve_pr_worktree`) descarta el host de `origin` y llama a `gh ... --repo owner/repo`, así que en GitHub Enterprise Server (host propio) `test` y `publish` consultarían `github.com` (Enterprise Cloud en `github.com` no está afectado); arreglo: pasar `HOST/OWNER/REPO` o `GH_HOST`.
+- `awk -v` interpreta las `\` de las rutas (`validate_diff_lines` en `th-review`, la raíz en `th-wt link`): un comentario en `src/a\b.ts` sale como fuera del diff y un `TH_WORKTREES_ROOT` con `\` no encuentra el worktree. Pasarlas por `ENVIRON`, como `bad_usage`.
+- `unsupported origin URL: <url>` (`th-wt` y `th-review`) imprime la URL completa, con el token si `origin` lo lleva (`https://x-access-token:…@github.com/…/`). Enmascarar `user[:pass]@` antes de mostrarla.
 - MCP de documentación: un servidor MCP al que se le enlaza la documentación local (p. ej. `.wiki`) y que responde preguntas sobre ella con otro modelo o agente, para ahorrar tokens del modelo principal. Podría reemplazar o complementar `th-repo-context`.
 - Skill `th-pair-lead` (nombre tentativo): el agente principal hace de TL y delega cada ciclo TDD a un subagente «driver» (definido en `.claude/agents/`, con modelo y esfuerzo propios). Objetivo a futuro: un flujo autónomo de agentes que desarrolle un feature completo, del plan a la revisión. Aprendizajes de la story 3, donde se probó a mano:
   - Haiku sirve para refactors mecánicos con la spec cerrada; Sonnet, para TDD con casos de borde y criterio propio.

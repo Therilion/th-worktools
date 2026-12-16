@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# an exported CDPATH makes cd print the directory and breaks $(cd … && pwd)
+unset CDPATH
 
 src="${BASH_SOURCE[0]}"
 case "$src" in */*) ;; *) src="./$src" ;; esac
@@ -22,7 +24,7 @@ Usage: th-wt new <branch> [--base <branch>] [--json]
        th-wt link <branch> [--json]
        th-wt [new|checkout|list|pr|close|link] -h | --help
 
-The worktrees root is TH_WORKTREES_ROOT (default ~/.worktrees). Settings come from the environment or from ${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/config (KEY=value lines; the environment wins). Keys: TH_WORKTREES_ROOT, TH_INSTALL_DEPS (0 or 1, default 1; 0 makes new and checkout skip the dependency install). An invalid setting exits with 4 before anything is created or deleted.
+The worktrees root is TH_WORKTREES_ROOT (default ~/.worktrees). Settings come from the environment or from ${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/config (KEY=value lines; the environment wins). Keys: TH_WORKTREES_ROOT, TH_INSTALL_DEPS (0 or 1, default 1; 0 makes new and checkout skip the dependency install), TH_CODEGRAPH (auto or off, default auto; off skips the codegraph index when a worktree is created), TH_PR_LIMIT (integer >= 100, default 500; PRs read by list --remote). An invalid setting exits with 4 before anything is created or deleted.
 
 new       Create a git worktree for a new branch under the worktrees root, link the paths listed in the repo's .conf, then install its dependencies from the lockfile (pnpm-lock.yaml or package-lock.json; uses the network).
 checkout  Create a git worktree for an existing branch under the worktrees root, link the paths listed in the repo's .conf, then install its dependencies from the lockfile (uses the network). Without --remote, origin is not queried; --remote also fetches the branch from origin when it is not local.

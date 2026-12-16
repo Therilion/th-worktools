@@ -132,8 +132,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const cfgPath = process.argv[1];
-const files = readFileSync(0, "utf8").split("\n").filter(Boolean);
+const [cfgPath, listPath, outPath] = process.argv.slice(1);
+const files = readFileSync(listPath, "utf8").split("\n").filter(Boolean);
 
 let cfg;
 if (cfgPath.endsWith(".json")) {
@@ -145,7 +145,7 @@ if (cfgPath.endsWith(".json")) {
 
 const mutate = cfg?.mutate;
 if (!Array.isArray(mutate) || mutate.some((p) => typeof p !== "string")) {
-  writeFileSync(3, JSON.stringify({ kept: files, dropped: [] }) + "\n");
+  writeFileSync(outPath, JSON.stringify({ kept: files, dropped: [] }) + "\n");
   process.exit(0);
 }
 
@@ -165,21 +165,29 @@ for (const f of files) {
   if (included) kept.push(f);
   else dropped.push(f);
 }
-writeFileSync(3, JSON.stringify({ kept, dropped }) + "\n");
+writeFileSync(outPath, JSON.stringify({ kept, dropped }) + "\n");
 JS
 
-# Filters candidate files ($2...) against config $1's mutate patterns via Node.
-# Sets $kept_files and $dropped_files arrays.
+# Filters candidate files ($2...) against config $1's mutate patterns via Node, under
+# run_with_deadline with $mutate_env, logging to $log_file and using $_mutate_reports_dir.
+# Sets $kept_files and $dropped_files arrays; on timeout returns with run_timed_out=1.
 filter_files_by_config_mutate() {
-  local cfg="$1" out="" f
+  local cfg="$1" out="" f rc=0 list_file="$_mutate_reports_dir/filter.in" out_file="$_mutate_reports_dir/filter.out"
   shift
   kept_files=()
   dropped_files=()
+  run_timed_out=0
   [ $# -gt 0 ] || return 0
-  out="$(cd "$pr_code_dir" && printf '%s\n' "$@" | node --no-warnings --input-type=module -e "$NODE_MUTATE_FILTER_JS" "$cfg" 3>&1 1>/dev/null)" \
-    || die 1 "failed to read stryker config: ${cfg#"$pr_code_dir/"}"
-  printf '%s' "$out" | jq -e 'type == "object" and (.kept | type == "array") and (.dropped | type == "array")' >/dev/null 2>&1 \
-    || die 1 "failed to read stryker config: ${cfg#"$pr_code_dir/"}"
+  printf '%s\n' "$@" > "$list_file" || die 1 "cannot write $list_file"
+  rm -f "$out_file"
+  run_with_deadline "$log_file" env ${mutate_env[@]+"${mutate_env[@]}"} \
+    node --no-warnings --input-type=module -e "$NODE_MUTATE_FILTER_JS" "$cfg" "$list_file" "$out_file" || rc=$?
+  [ "$run_timed_out" = 0 ] || return 0
+  if ! { [ "$rc" = 0 ] && out="$(cat "$out_file" 2>/dev/null)" \
+    && printf '%s' "$out" | jq -e 'type == "object" and (.kept | type == "array") and (.dropped | type == "array")' >/dev/null 2>&1; }; then
+    tail -n 20 "$log_file" >&2 || true
+    die 1 "failed to read stryker config: ${cfg#"$pr_code_dir/"}; see $log_file"
+  fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     kept_files+=("$f")
@@ -419,6 +427,8 @@ review_mutate() {
 
   _mutate_tmp_dir="$pr_code_dir/.stryker-tmp"
   _mutate_reports_dir="$(mktemp -d "${TMPDIR:-/tmp}/th-mutate.XXXXXX")" || die 1 "cannot create temporary directory"
+  # absolute: node reads its files after run_with_deadline cds into code/
+  _mutate_reports_dir="$(cd -P "$_mutate_reports_dir" && pwd)" || die 1 "cannot resolve temporary directory"
   trap '_cleanup_mutate_tmp' EXIT
   trap '_cleanup_mutate_tmp; exit 130' INT
   trap '_cleanup_mutate_tmp; exit 143' TERM
@@ -430,6 +440,11 @@ review_mutate() {
     collect_cfg_entries "$cfg"
 
     filter_files_by_config_mutate "$cfg" "${cfg_files[@]}"
+    if [ "$run_timed_out" = 1 ]; then
+      echo "th-review: stryker timed out after ${timeout_s}s; log: $log_file" >&2
+      timed_out_json=true
+      break
+    fi
     if [ ${#dropped_files[@]} -gt 0 ]; then
       dropped_list=""
       for path in "${dropped_files[@]}"; do

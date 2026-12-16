@@ -372,7 +372,7 @@ check_conf_origin() {
     name="${cur##*/}"
     cur="${cur%/*}/"
   fi
-  git_check="$(CDPATH='' cd -P -- "$cur" 2>/dev/null && pwd)" || {
+  git_check="$(cd -P -- "$cur" 2>/dev/null && pwd)" || {
     reason="$p in the main checkout is a broken symlink or cannot be resolved"
     return 1
   }
@@ -476,14 +476,14 @@ read_repo_conf() {
   shopt -u nocasematch
   # after the overlap check, so that an overlap is reported before a missing path
   if [ ${#conf_paths[@]} -gt 0 ]; then
-    main_real="$(CDPATH='' cd -P -- "$conf_main" 2>/dev/null && pwd)" || main_real=""
+    main_real="$(cd -P -- "$conf_main" 2>/dev/null && pwd)" || main_real=""
     home_real=""
     if [ -n "${HOME:-}" ]; then
-      home_real="$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd)" || home_real=""
+      home_real="$(cd -P -- "$HOME" 2>/dev/null && pwd)" || home_real=""
     fi
     git_common="$(git rev-parse --git-common-dir)" || die 1 "git rev-parse --git-common-dir failed"
     [ -n "$git_common" ] || die 1 "git rev-parse --git-common-dir failed"
-    git_common_real="$(CDPATH='' cd -P -- "$git_common" 2>/dev/null && pwd)" || die 1 "cannot resolve $git_common"
+    git_common_real="$(cd -P -- "$git_common" 2>/dev/null && pwd)" || die 1 "cannot resolve $git_common"
   fi
   for ((i = 0; i < ${#conf_paths[@]}; i++)); do
     p="${conf_paths[$i]}"

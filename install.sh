@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# an exported CDPATH makes cd print the directory and breaks $(cd … && pwd)
+unset CDPATH
 
 src="${BASH_SOURCE[0]}"
 case "$src" in */*) ;; *) src="./$src" ;; esac
