@@ -340,25 +340,47 @@ is_same_or_ancestor() {
   [ "$a" -ef / ]
 }
 
-# Checks that link origin $conf_main/$1 resolves and, if a directory, stays inside $main_real or strictly inside $home_real without containing the repo or overlapping $wt_root; on failure sets $reason and returns 1.
-# Reads the caller's (read_repo_conf) $main_real and $home_real via dynamic scope.
+# Checks that link origin $conf_main/$1 resolves, is not inside $git_common_real (directories and files alike), and if a directory stays inside $main_real or strictly inside $home_real without containing the repo or overlapping $wt_root; on failure sets $reason and returns 1.
+# Reads the caller's (read_repo_conf) $main_real, $home_real and $git_common_real via dynamic scope.
 check_conf_origin() {
-  local p="$1" src="$conf_main/$1" t
+  local p="$1" src="$conf_main/$1" t cur target name="" git_check
   if [ ! -e "$src" ]; then
     reason="$p in the main checkout is a broken symlink or cannot be resolved"
     return 1
   fi
-  # only directories are judged; files (also through symlinks) are accepted
-  [ -d "$src" ] || return 0
-  t="$(CDPATH='' cd -P -- "$src" 2>/dev/null && pwd)" || {
+  # a file is judged by its real parent directory; $src is absolute and resolves (-e), so the chain ends
+  cur="$src"
+  if [ ! -d "$src" ]; then
+    while [ -L "$cur" ]; do
+      target="$(readlink -- "$cur")" || target=""
+      case "$target" in
+        "") reason="$p in the main checkout is a broken symlink or cannot be resolved"; return 1 ;;
+        /*) cur="$target" ;;
+        *) cur="${cur%/*}/$target" ;;
+      esac
+    done
+    name="${cur##*/}"
+    cur="${cur%/*}/"
+  fi
+  git_check="$(CDPATH='' cd -P -- "$cur" 2>/dev/null && pwd)" || {
     reason="$p in the main checkout is a broken symlink or cannot be resolved"
     return 1
   }
+  t="$git_check"
+  [ -z "$name" ] || t="${git_check%/}/$name"
+  if [ -n "$git_common_real" ] && is_same_or_ancestor "$git_common_real" "$git_check"; then
+    reason="$p resolves to ${t//[[:cntrl:]]/ }: a linked path must not be the repo's git directory or be inside it"
+    return 1
+  fi
+  # files outside the git directory are accepted without further checks
+  [ -d "$src" ] || return 0
   if [ -n "$main_real" ]; then
     if is_same_or_ancestor "$main_real" "$t" && ! [ "$t" -ef "$main_real" ]; then
-      return 0
-    fi
-    if [ -n "$home_real" ] && [ "$home_real" != / ] && is_same_or_ancestor "$home_real" "$t" && ! [ "$t" -ef "$home_real" ] && ! is_same_or_ancestor "$t" "$main_real"; then
+      # inside the main checkout only this repo's worktrees folder counts: the repo itself may live under the global root
+      if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root/$repo" && ! is_same_or_ancestor "$wt_root/$repo" "$t"; }; then
+        return 0
+      fi
+    elif [ -n "$home_real" ] && [ "$home_real" != / ] && is_same_or_ancestor "$home_real" "$t" && ! [ "$t" -ef "$home_real" ] && ! is_same_or_ancestor "$t" "$main_real"; then
       if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root" && ! is_same_or_ancestor "$wt_root" "$t"; }; then
         return 0
       fi
@@ -408,7 +430,7 @@ read_conf_file() {
 # Reads and statically validates the org .conf (repos/<owner>.conf) and then this repo's; sets $conf_found (the files that exist, org first), $conf_paths, $conf_locs (file:line), $conf_keep, $conf_main and $deps_prefix.
 # A bad line exits 4. Needs $repo.
 read_repo_conf() {
-  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/repos" conf i j p q hit where reason main_real home_real
+  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/repos" conf i j p q hit where reason main_real home_real git_common git_common_real
   conf_found=()
   conf_paths=()
   conf_locs=()
@@ -449,6 +471,9 @@ read_repo_conf() {
     if [ -n "${HOME:-}" ]; then
       home_real="$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd)" || home_real=""
     fi
+    git_common="$(git rev-parse --git-common-dir)" || die 1 "git rev-parse --git-common-dir failed"
+    [ -n "$git_common" ] || die 1 "git rev-parse --git-common-dir failed"
+    git_common_real="$(CDPATH='' cd -P -- "$git_common" 2>/dev/null && pwd)" || die 1 "cannot resolve $git_common"
   fi
   for ((i = 0; i < ${#conf_paths[@]}; i++)); do
     p="${conf_paths[$i]}"
