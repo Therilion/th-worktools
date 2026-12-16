@@ -50,7 +50,7 @@ mutate   Run Stryker mutation testing on JS/TS diff lines for a same-repo PR (dr
 
 restore  Reset code/ to the PR commit and clean untracked files, keeping ignored files (dry-run unless --yes).
   --yes            Actually reset and clean code/.
-  --json           Write one JSON object to stdout: {restored}.
+  --json           Write one JSON object to stdout: {dry_run, to_restore} (dry-run) or {dry_run, restored} (--yes).
 USAGE
 }
 
