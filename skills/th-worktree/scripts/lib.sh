@@ -374,12 +374,14 @@ check_conf_origin() {
   fi
   # files outside the git directory are accepted without further checks
   [ -d "$src" ] || return 0
-  if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root" && ! is_same_or_ancestor "$wt_root" "$t"; }; then
-    if [ -n "$main_real" ]; then
-      if is_same_or_ancestor "$main_real" "$t" && ! [ "$t" -ef "$main_real" ]; then
+  if [ -n "$main_real" ]; then
+    if is_same_or_ancestor "$main_real" "$t" && ! [ "$t" -ef "$main_real" ]; then
+      # inside the main checkout only this repo's worktrees folder counts: the repo itself may live under the global root
+      if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root/$repo" && ! is_same_or_ancestor "$wt_root/$repo" "$t"; }; then
         return 0
       fi
-      if [ -n "$home_real" ] && [ "$home_real" != / ] && is_same_or_ancestor "$home_real" "$t" && ! [ "$t" -ef "$home_real" ] && ! is_same_or_ancestor "$t" "$main_real"; then
+    elif [ -n "$home_real" ] && [ "$home_real" != / ] && is_same_or_ancestor "$home_real" "$t" && ! [ "$t" -ef "$home_real" ] && ! is_same_or_ancestor "$t" "$main_real"; then
+      if [ -z "$wt_root" ] || { ! is_same_or_ancestor "$t" "$wt_root" && ! is_same_or_ancestor "$wt_root" "$t"; }; then
         return 0
       fi
     fi

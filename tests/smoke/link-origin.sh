@@ -299,7 +299,6 @@ assert_rejected "$name (checkout)" 1 "resolves to $HOME/gitdirs/demo.git/hooks: 
 [ ! -e "$HOME/.worktrees/acme/demo/feature-lo-sep-co" ] || fail "$name (checkout): quedó el worktree"
 [ "$(git -C "$TMP/sep-repo" worktree list | grep -c feature-lo-sep-co)" = 0 ] || fail "$name (checkout): git aún registra el worktree"
 [ "$(git -C "$TMP/sep-repo" rev-parse -q --verify feature/lo-sep-co)" = "$sep_before" ] || fail "$name (checkout): la rama local cambió o desapareció"
-printf 'link hooks\n' > "$CONF"
 rc=0
 (cd "$TMP/sep-repo" && "$WT" link feature/lo-sep-wt --json 2>"$TMP/slk.err" >"$TMP/slk.out") || rc=$?
 assert_rejected "$name (link)" 1 "resolves to $HOME/gitdirs/demo.git/hooks: $msg_git" "$rc" "$TMP/slk.err" "$TMP/slk.out"
@@ -315,7 +314,7 @@ assert_rejected "$name (close --yes)" 1 "resolves to $HOME/gitdirs/demo.git/hook
 git -C "$TMP/sep-repo" show-ref --verify --quiet refs/heads/feature/lo-sep-wt || fail "$name (close --yes): borró la rama"
 pass "$name"
 
-name="new y checkout con .wiki symlink a la raíz de worktrees o a un worktree hermano dentro del checkout principal cuando TH_WORKTREES_ROOT usa otras mayúsculas salen con 4"
+name="new, checkout y close con .wiki symlink a la raíz de worktrees o a un worktree hermano dentro del checkout principal cuando TH_WORKTREES_ROOT usa otras mayúsculas salen con 4"
 if [ "$case_insensitive" = 0 ]; then
   pass "$name (omitido: sistema de archivos sensible a mayúsculas)"
 else
@@ -346,8 +345,32 @@ else
   [ ! -e "$TMP/caserepo/wt/acme/demo/feature-lo-wtcase-co" ] || fail "$name (checkout hermano): quedó el worktree"
   [ "$(git -C "$TMP/CaseRepo" worktree list | grep -c feature-lo-wtcase-co)" = 0 ] || fail "$name (checkout hermano): git aún registra el worktree"
   [ "$(git -C "$TMP/CaseRepo" rev-parse -q --verify feature/lo-wtcase-co)" = "$wtcase_before" ] || fail "$name (checkout): la rama local cambió o desapareció"
+  # close validates the .conf before looking up the worktree, so it reaches the origin check despite the case mismatch
+  for yes in "" --yes; do
+    rc=0
+    (cd "$TMP/CaseRepo" && TH_WORKTREES_ROOT="$TMP/caserepo/wt" "$WT" close feature/lo-wtcase-sib $yes 2>"$TMP/wcl.err" >"$TMP/wcl.out") || rc=$?
+    assert_rejected "$name (close $yes)" 1 "resolves to $wtcase_sib: $msg_tail" "$rc" "$TMP/wcl.err" "$TMP/wcl.out"
+    [ -d "$wtcase_sib" ] || fail "$name (close $yes): borró el worktree"
+  done
   pass "$name"
 fi
+
+name="repo dentro de la raíz de worktrees sin solapar su carpeta de worktrees: .wiki real se enlaza (exit 0) y .wiki hacia esa carpeta sale con 4"
+git clone -q "$REMOTE_URL" "$HOME/code/demo"
+mkdir -p "$HOME/code/demo/.wiki"
+echo nota > "$HOME/code/demo/.wiki/nota.md"
+printf 'link .wiki\n' > "$CONF"
+rc=0
+out="$(cd "$HOME/code/demo" && TH_WORKTREES_ROOT="$HOME/code" "$WT" new feature/lo-under-root --json 2>"$TMP/ur.err")" || rc=$?
+[ "$rc" = 0 ] || fail "$name: exit=$rc: [$(cat "$TMP/ur.err")]"
+ur_dest="$HOME/code/acme/demo/feature-lo-under-root"
+[ "$(readlink "$ur_dest/.wiki")" = "$HOME/code/demo/.wiki" ] || fail "$name: .wiki apunta a [$(readlink "$ur_dest/.wiki")]"
+[ "$(jq -c .linked <<<"$out")" = '[".wiki"]' ] || fail "$name: salida=[$out]"
+set_wiki_link "$HOME/code/acme/demo" "$HOME/code/demo"
+rc=0
+(cd "$HOME/code/demo" && TH_WORKTREES_ROOT="$HOME/code" "$WT" new feature/lo-under-root2 2>"$TMP/rej.err" >"$TMP/rej.out") || rc=$?
+assert_rejected_new "$name (carpeta del repo)" feature/lo-under-root2 1 "resolves to $HOME/code/acme/demo: $msg_tail" "$rc" "$HOME/code/demo" "$HOME/code"
+pass "$name"
 
 name="permitido (exit 0 y enlace creado): .wiki que es un clon con su propio .git dentro del checkout principal"
 if [ -L "$TMP/repo/.wiki" ]; then
