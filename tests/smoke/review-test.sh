@@ -1212,6 +1212,7 @@ printf '1\n' > "$TMP/pm.test.rc"
   printf -- '- a:typecheck\n- b:lint\n- b:test\n\n'
   printf '  Run duration:      687ms\n'
   printf '  Cache:             0/3 hit (0%%)\n'
+  printf -- '- not a failed task\n'
 } > "$TMP/pm.test.out"
 
 run_review "$PR_CODE" test --yes --json
@@ -1220,7 +1221,7 @@ expected_nx_ft="$(
   {
     printf '%s\n' 'Failed tasks:' '- a:typecheck' '- b:lint' '- b:test'
     for i in $(seq 1 50); do printf 'FAIL case %d\n' "$i"; done
-    for i in $(seq 48 60); do printf 'FAIL case %d\n' "$i"; done
+    for i in $(seq 49 60); do printf 'FAIL case %d\n' "$i"; done
     printf '%s\n' \
       ' NX   Running targets typecheck, lint, test for 3 projects failed' \
       'Failed tasks:' \
@@ -1228,7 +1229,8 @@ expected_nx_ft="$(
       '- b:lint' \
       '- b:test' \
       '  Run duration:      687ms' \
-      '  Cache:             0/3 hit (0%)'
+      '  Cache:             0/3 hit (0%)' \
+      '- not a failed task'
   } | jq -R . | jq -s .
 )"
 printf '%s' "$out" | jq -e --argjson exp "$expected_nx_ft" '
@@ -1251,6 +1253,7 @@ printf '%s\n' \
   '✖ 21 problems (0 errors, 21 warnings)' \
   '✖ 1 problem (0 errors, 1 warning)' \
   '✖ 3 problems (2 errors, 1 warning)' \
+  'FAIL src/lint.spec.ts > reports (0 errors) for clean input' \
   "src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'." \
   "  12:5  error  'x' is defined but never used  no-unused-vars" \
   "  20:98  warning  Unknown word: \"claude\"  @cspell/spellchecker" > "$TMP/pm.test.out"
@@ -1260,6 +1263,7 @@ run_review "$PR_CODE" test --yes --json
 printf '%s' "$out" | jq -e '
   .exit == 0 and .failures == [
     "✖ 3 problems (2 errors, 1 warning)",
+    "FAIL src/lint.spec.ts > reports (0 errors) for clean input",
     "src/a.ts(3,5): error TS2322: Type '"'"'string'"'"' is not assignable to type '"'"'number'"'"'.",
     "  12:5  error  '"'"'x'"'"' is defined but never used  no-unused-vars"
   ]

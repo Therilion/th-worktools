@@ -397,7 +397,7 @@ Con `--yes`:
 | `exit` | `number` | Solo con `--yes`: código de salida del comando de tests (`124` si venció el plazo de `--timeout`). |
 | `seconds` | `number` | Solo con `--yes`: duración entera en segundos de la ejecución de los tests (sin la instalación). |
 | `timed_out` | `boolean` | Solo con `--yes`: `true` si venció el plazo de `--timeout` durante los tests (con `exit: 124`); `false` en caso contrario. |
-| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), primero `Failed tasks:` y sus líneas `- <proyecto>:<objetivo>` si Nx las imprime (fuera del tope de 50), seguidas de hasta 50 líneas con marca de fallo (`grep -a -F`, sin líneas de eslint con `0 errors`), y de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
+| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), primero `Failed tasks:` y sus líneas `- <proyecto>:<objetivo>` si Nx las imprime (fuera del tope de 50), seguidas de hasta 50 líneas con marca de fallo (`grep -a -F`, sin los resúmenes de eslint `✖ N problems (0 errors, …)`), y de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
 
 #### Configuración: `review.conf`
 

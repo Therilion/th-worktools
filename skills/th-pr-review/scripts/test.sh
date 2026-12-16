@@ -9,7 +9,7 @@ test_output() {
   tail -c +"$1" "$2" | LC_ALL=C sed -e "s/$esc\[[0-9;?]*[A-Za-z]//g" -e '/^[[:space:]]*$/d'
 }
 
-# Emits Nx's 'Failed tasks:' block, failure marker lines (cap 50, excluding eslint '(0 errors' warnings) and, when test_rc != 0, the last 20 lines of the test portion of $1 (from byte $2+1).
+# Emits Nx's 'Failed tasks:' block, failure marker lines (cap 50, excluding eslint's '✖ N problems (0 errors' summaries) and, when test_rc != 0, the last 20 lines of the test portion of $1 (from byte $2+1).
 emit_failures() {
   local log_file="$1" install_bytes="$2" test_rc="$3"
   local offset=$((install_bytes + 1))
@@ -18,7 +18,7 @@ emit_failures() {
     in_ft && /^[ \t]*- / { print; next }
     { in_ft = 0 }
   ' || true
-  test_output "$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' -e 'error TS' -e '  error  ' | LC_ALL=C grep -a -v -F '(0 errors' | head -n 50 || true
+  test_output "$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' -e 'error TS' -e '  error  ' | LC_ALL=C grep -a -v -E '✖ [0-9]+ problems? \(0 errors' | head -n 50 || true
   if [ "$test_rc" -ne 0 ]; then
     test_output "$offset" "$log_file" | tail -n 20 || true
   fi
