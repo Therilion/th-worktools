@@ -72,3 +72,10 @@ out="$(cd "$TMP/repo" && "$WT" close feature/regular --yes 2>&1)" || rc=$?
 [ ! -e "$dest_regular" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/regular && fail "$name: sigue la rama"
 pass "$name"
+
+name="list --json da locked true a un worktree bloqueado sin --reason"
+(cd "$TMP/repo" && "$WT" new feature/plain-lock) || fail "$name: th-wt new falló"
+git -C "$TMP/repo" worktree lock "$HOME/.worktrees/acme/demo/feature-plain-lock"
+out="$(cd "$TMP/repo" && "$WT" list --json 2>/dev/null)" || fail "$name: th-wt list --json falló"
+[ "$(printf '%s' "$out" | jq -c '.worktrees[] | select(.branch == "feature/plain-lock") | .locked')" = true ] || fail "$name: [$out]"
+pass "$name"

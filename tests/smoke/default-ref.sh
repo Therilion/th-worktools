@@ -32,3 +32,23 @@ out="$(cd "$TMP/repo" && "$WT" close feature/contained --yes 2>&1)" || rc=$?
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/contained && fail "$name: sigue la rama contenida"
 pass "$name"
+
+# gh falso para --remote: ningún PR.
+mkdir -p "$TMP/bin"
+printf '#!/usr/bin/env bash\necho "[]"\n' > "$TMP/bin/gh"
+chmod +x "$TMP/bin/gh"
+
+name="list --remote ignora una rama local origin/main: merged true"
+(cd "$TMP/repo" && "$WT" new feature/contained-remote) || fail "$name: th-wt new falló"
+out="$(cd "$TMP/repo" && PATH="$TMP/bin:$PATH" "$WT" list --remote --json 2>/dev/null)" || fail "$name: th-wt list --remote --json falló"
+[ "$(printf '%s' "$out" | jq -c '.worktrees[] | select(.branch == "feature/contained-remote") | .merged')" = true ] || fail "$name: merged debería ser true: [$out]"
+pass "$name"
+
+name="close conserva la rama por defecto aunque exista una rama local origin/main"
+git -C "$TMP/repo" checkout -q --detach
+(cd "$TMP/repo" && "$WT" checkout main) || fail "$name: th-wt checkout main falló"
+out="$(cd "$TMP/repo" && "$WT" close main --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
+[ "$(printf '%s' "$out" | jq -c '[.merged, .delete.worktree, .delete.branch]')" = "[true,true,false]" ] || fail "$name: plan=[$out]"
+out="$(cd "$TMP/repo" && "$WT" close main 2>&1)" || fail "$name: th-wt close falló: [$out]"
+case "$out" in *"branch kept: it is origin's default branch"*) ;; *) fail "$name: el plan no conserva main: [$out]" ;; esac
+pass "$name"
