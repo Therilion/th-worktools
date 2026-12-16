@@ -146,6 +146,7 @@ name="sin subcomando o subcomando desconocido → exit 2 y stderr solo con el me
 generic="Usage: th-wt <new|checkout|list|pr|close|link> ... (see th-wt --help)"
 expect_usage_lines "th-wt: missing subcommand" "$generic"
 expect_usage_lines "th-wt: unknown subcommand: bogus" "$generic" bogus
+expect_usage_lines "th-wt: unknown subcommand: [new|checkout|list|pr|close|link]" "$generic" '[new|checkout|list|pr|close|link]'
 expect_usage_lines "th-wt: unknown subcommand: n.w" "$generic" n.w
 expect_usage_lines "th-wt: unknown subcommand: ne\\w" "$generic" 'ne\w'
 expect_usage_lines "th-wt: unknown subcommand: new"$'\n'"x" "$generic" $'new\nx'

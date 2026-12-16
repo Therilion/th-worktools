@@ -97,6 +97,7 @@ name="th-ctx sin subcomando o con subcomando desconocido → exit 2 y stderr sol
 generic="Usage: th-ctx <index> ... (see th-ctx --help)"
 expect_usage_lines "th-ctx: missing subcommand" "$generic"
 expect_usage_lines "th-ctx: unknown subcommand: bogus" "$generic" bogus
+expect_usage_lines "th-ctx: unknown subcommand: [index]" "$generic" '[index]'
 pass "$name"
 
 name="--path seguido de otro flag → exit 2 con el uso por stderr y stdout vacío"

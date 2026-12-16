@@ -73,6 +73,7 @@ name="sin subcomando o con uno desconocido muestra el mensaje y la línea de uso
 usage_line="Usage: th-review <start|draft|publish|test|mutate|restore> ... (see th-review --help)"
 expect_usage_error
 expect_usage_error bogus
+expect_usage_error '[start|draft|publish|test|mutate|restore]'
 pass "$name"
 
 name="falta de git o jq en PATH sale con 3"
