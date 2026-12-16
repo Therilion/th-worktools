@@ -517,7 +517,7 @@ AG="$TMP/agentdirs"
 git init -q -b main "$AG"
 mkdir -p "$AG/.claude/skills/x" "$AG/.claude/commands" "$AG/.claude/agents" "$AG/.claude/worktrees/wt" \
   "$AG/.gemini/skills/x" "$AG/.gemini/commands" "$AG/.gemini/agents" \
-  "$AG/.agent/skills/x" "$AG/.agent/workflows"
+  "$AG/.agent/skills/x" "$AG/.agent/workflows" "$AG/pkg/.claude/skills/x" "$AG/pkg/.agent/workflows"
 printf '# Demo\n\nRaíz.\n' > "$AG/README.md"
 for d in .claude/skills/x .claude/commands .claude/agents .claude/worktrees/wt \
          .gemini/skills/x .gemini/commands .gemini/agents \
@@ -528,6 +528,8 @@ mv "$AG/.claude/skills/x/doc.md" "$AG/.claude/skills/x/SKILL.md"
 mv "$AG/.gemini/skills/x/doc.md" "$AG/.gemini/skills/x/SKILL.md"
 mv "$AG/.agent/skills/x/doc.md" "$AG/.agent/skills/x/SKILL.md"
 mv "$AG/.agent/workflows/doc.md" "$AG/.agent/workflows/w.md"
+printf '# Oculto\n\nNo debe indexarse.\n' > "$AG/pkg/.claude/skills/x/SKILL.md"
+printf '# Oculto\n\nNo debe indexarse.\n' > "$AG/pkg/.agent/workflows/w.md"
 git -C "$AG" add -A
 git -C "$AG" commit -q -m init
 
@@ -562,12 +564,18 @@ git init -q -b main "$FM"
 printf -- '---\ntitle: "Con dobles"\ndescription: "Resumen con comillas dobles"\n---\n\nPrimer párrafo.\n' > "$FM/desc-double.md"
 printf -- "---\ndescription: 'Resumen con comillas simples'\n---\n\nPrimer párrafo.\n" > "$FM/desc-single.md"
 printf -- '---\ndescription: Resumen sin comillas\n---\n\nPrimer párrafo.\n' > "$FM/desc-bare.md"
+printf -- '---\ndescription: "> 100 req/s"\n---\n\nPrimer párrafo.\n' > "$FM/desc-gt.md"
+printf -- '---\ndescription: Con línea en blanco\n  \ntitle: Blanco\n---\n\nPrimer párrafo.\n' > "$FM/desc-blankline.md"
+printf -- '---\ndescription: Con tags\ntags:\n  - a\n---\n\nPrimer párrafo.\n' > "$FM/desc-tags.md"
 desc_summary() { (cd "$FM" && "$CTX" index --json) | jq -r --arg p "$1" '.docs[] | select(.path == $p) | .summary'; }
 
 name="description del front matter es el resumen, sin comillas"
 [ "$(desc_summary desc-double.md)" = "Resumen con comillas dobles" ] || fail "$name: dobles: [$(desc_summary desc-double.md)]"
 [ "$(desc_summary desc-single.md)" = "Resumen con comillas simples" ] || fail "$name: simples: [$(desc_summary desc-single.md)]"
 [ "$(desc_summary desc-bare.md)" = "Resumen sin comillas" ] || fail "$name: sin comillas: [$(desc_summary desc-bare.md)]"
+[ "$(desc_summary desc-gt.md)" = "> 100 req/s" ] || fail "$name: entre comillas con >: [$(desc_summary desc-gt.md)]"
+[ "$(desc_summary desc-blankline.md)" = "Con línea en blanco" ] || fail "$name: línea en blanco con espacios: [$(desc_summary desc-blankline.md)]"
+[ "$(desc_summary desc-tags.md)" = "Con tags" ] || fail "$name: otra clave con lista sangrada: [$(desc_summary desc-tags.md)]"
 pass "$name"
 
 name="description de más de 160 caracteres se corta con …"
@@ -581,7 +589,9 @@ name="description vacía, bloque escalar o multilínea usa el primer párrafo"
 printf -- '---\ntitle: Vacía\ndescription:\n---\n\nPrimer párrafo tras vacía.\n' > "$FM/desc-empty.md"
 printf -- '---\ntitle: Bloque\ndescription: >-\n  Texto del bloque escalar.\n---\n\nPrimer párrafo tras bloque.\n' > "$FM/desc-block.md"
 printf -- '---\ntitle: Multilínea\ndescription: Una descripción larga\n  que sigue en otra línea.\n---\n\nPrimer párrafo tras multilínea.\n' > "$FM/desc-wrap.md"
+printf -- '---\ntitle: Literal\ndescription: |\n  Texto literal.\n---\n\nPrimer párrafo tras literal.\n' > "$FM/desc-pipe.md"
 [ "$(desc_summary desc-empty.md)" = "Primer párrafo tras vacía." ] || fail "$name: vacía: [$(desc_summary desc-empty.md)]"
 [ "$(desc_summary desc-block.md)" = "Primer párrafo tras bloque." ] || fail "$name: bloque: [$(desc_summary desc-block.md)]"
 [ "$(desc_summary desc-wrap.md)" = "Primer párrafo tras multilínea." ] || fail "$name: multilínea: [$(desc_summary desc-wrap.md)]"
+[ "$(desc_summary desc-pipe.md)" = "Primer párrafo tras literal." ] || fail "$name: literal: [$(desc_summary desc-pipe.md)]"
 pass "$name"

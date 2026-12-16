@@ -71,11 +71,12 @@ FNR == 1 { cur = idx[FILENAME]; fm = 0; dline = 0; fence = 0; cmt = 0; para = 0;
       if (v != "") ftitle[cur] = v
     }
     else if (line ~ /^description:/) {
-      v = unquote(trim(substr(line, 13)))
-      if (v != "" && v !~ /^[>|]/) fdesc[cur] = v
+      # the block scalar check runs before unquote, so a quoted value that starts with > or | is kept
+      v = trim(substr(line, 13))
+      if (v !~ /^[>|]/) { v = unquote(v); if (v != "") fdesc[cur] = v }
     }
     # a plain description that continues on an indented line would be cut: fall back to the paragraph, as for a block scalar
-    else if (dline && line ~ /^[ \t]/) delete fdesc[cur]
+    else if (dline && line ~ /^[ \t]+[^ \t]/) delete fdesc[cur]
     dline = (line ~ /^description:/)
     next
   }
