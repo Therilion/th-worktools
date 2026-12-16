@@ -65,6 +65,7 @@ expect_usage_error() { # <fragmento esperado> <args...>
   [ "$rc" = 2 ] || fail "$name: $*: exit=$rc, esperado 2"
   case "$err" in "th-wt: $want"*) ;; *) fail "$name: $*: esperado 'th-wt: $want', stderr: [$err]" ;; esac
   case "$err" in *Usage*) ;; *) fail "$name: $*: stderr sin uso" ;; esac
+  [ "$(printf '%s\n' "$err" | wc -l)" -eq 2 ] || fail "$name: $*: stderr no tiene 2 líneas: [$err]"
 }
 expect_usage_error "unknown subcommand: bogus" bogus
 expect_usage_error "missing subcommand"
@@ -123,4 +124,30 @@ out="$(cd "$TMP/repo" && PATH="$TMP/bin:$PATH" th-wt list --json)"
 [ "$(printf '%s' "$out" | jq -r '.worktrees[] | select(.branch == "feature/terminal") | .path')" = "$inside" ] || fail "$name: list --json por nombre no muestra el worktree: [$out]"
 out="$(cd "$TMP/repo" && PATH="$TMP/bin:$PATH" th-wt list)"
 case "$out" in *"$inside"*) ;; *) fail "$name: list por nombre no muestra el worktree en stdout: [$out]" ;; esac
+pass "$name"
+
+name="error de uso en un subcomando → exit 2 y stderr solo con el mensaje y la línea de uso de ese subcomando"
+expect_usage_lines() { # <línea 1> <línea 2> <args...>
+  local want="$1"$'\n'"$2" err rc=0
+  shift 2
+  err="$(cd "$TMP/repo" && "$WT" "$@" 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" = 2 ] || fail "$name: $*: exit=$rc, esperado 2"
+  [ "$err" = "$want" ] || fail "$name: $*: stderr: [$err]"
+}
+expect_usage_lines "th-wt: missing <branch>" "Usage: th-wt new <branch> [--base <branch>] [--json] (see th-wt new --help)" new
+expect_usage_lines "th-wt: unknown option: --bogus" "Usage: th-wt checkout <branch> [--remote] [--json] (see th-wt checkout --help)" checkout feature/x --bogus
+expect_usage_lines "th-wt: unexpected argument: extra" "Usage: th-wt list [--remote] [--json] (see th-wt list --help)" list extra
+expect_usage_lines "th-wt: <n> must be a positive integer without leading zeros: (missing)" "Usage: th-wt pr <n> [--json] (see th-wt pr --help)" pr
+expect_usage_lines "th-wt: missing <branch> or <path>" "Usage: th-wt close <branch|path> [--remote] [--yes] [--force] [--json] (see th-wt close --help)" close
+expect_usage_lines "th-wt: missing <branch>" "Usage: th-wt link <branch> [--json] (see th-wt link --help)" link
+pass "$name"
+
+name="sin subcomando o subcomando desconocido → exit 2 y stderr solo con el mensaje y la línea de uso genérica"
+generic="Usage: th-wt <new|checkout|list|pr|close|link> ... (see th-wt --help)"
+expect_usage_lines "th-wt: missing subcommand" "$generic"
+expect_usage_lines "th-wt: unknown subcommand: bogus" "$generic" bogus
+expect_usage_lines "th-wt: unknown subcommand: [new|checkout|list|pr|close|link]" "$generic" '[new|checkout|list|pr|close|link]'
+expect_usage_lines "th-wt: unknown subcommand: n.w" "$generic" n.w
+expect_usage_lines "th-wt: unknown subcommand: ne\\w" "$generic" 'ne\w'
+expect_usage_lines "th-wt: unknown subcommand: new"$'\n'"x" "$generic" $'new\nx'
 pass "$name"

@@ -21,7 +21,7 @@ pass "$name"
 
 name="close --json sin --yes devuelve un único objeto con el plan"
 out="$(cd "$TMP/repo" && "$WT" close feature/x --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
-expected="{\"branch\":\"feature/x\",\"delete\":{\"branch\":true,\"worktree\":true},\"dirty\":false,\"ignored\":[],\"merged\":true,\"missing\":false,\"path\":\"$dest\",\"unpushed\":0}"
+expected="{\"branch\":\"feature/x\",\"delete\":{\"branch\":true,\"worktree\":true},\"dirty\":false,\"ignored\":[],\"locked\":false,\"merged\":true,\"missing\":false,\"path\":\"$dest\",\"unpushed\":0}"
 [ "$(printf '%s' "$out" | jq -S -c .)" = "$expected" ] || fail "$name: plan=[$out]"
 [ -d "$dest" ] || fail "$name: se borró el directorio en el dry-run"
 pass "$name"

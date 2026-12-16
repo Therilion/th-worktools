@@ -297,9 +297,9 @@ Para que un repo sin Stryker también pruebe si sus tests detectan errores, como
 - **Cada mutación:** editar, `th-review test --yes --json` (sale con `mutated: true` y su log en `tests.mutant.log`), anotar si algún test falló y `th-review restore --yes`. Una mutación que no hace fallar ningún test es un hallazgo de «tests efectivos».
 - **`restore`** deja `code/` en el commit del PR:
   1. El commit del PR es la primera entrada del reflog de `review/pr-<n>` (la crea `th-wt pr`; `th-wt close` usa el mismo dato para `after_pr`). Sin reflog, o con `HEAD` en otro commit (alguien hizo commit): `4` (`HEAD moved after the PR; restore code/ by hand`) y no se toca nada.
-  2. Sin `--yes`: lista los archivos modificados y los nuevos (`git status --porcelain` excluyendo `?? .codegraph/`) por stderr y sale con `0`. `code/` limpio: `0` y `restored: []`.
+  2. Sin `--yes`: lista los archivos modificados y los nuevos (`git status --porcelain` excluyendo `?? .codegraph/`) por stderr y sale con `0`. `code/` limpio: `0` y `to_restore: []` (antes `restored: []`; cambiado en v0.3.1, ver §1 de [plan-v0.3.1.md](plan-v0.3.1.md)).
   3. Con `--yes`: `git -C <raíz> reset -q --hard <commit del PR>` y `git -C <raíz> clean -fdq -e /.codegraph/` desde cualquier subdirectorio de la raíz del worktree. `clean` va sin `-x` y excluye `/.codegraph/`: lo ignorado (`node_modules`) y un `.codegraph/` sin ignorar que dejó `th-wt pr` se quedan. Tras restaurar, comprueba `code/` (sin `?? .codegraph/`): si queda algo (p. ej. un repo git anidado sin seguimiento o un submódulo sucio), sale con `1` (`code/ still has changes after restore: …; remove them by hand`).
-  4. `--json`: `{ "restored": [<archivos>] }` (con y sin `--yes`).
+  4. `--json`: `{ "restored": [<archivos>] }` (con y sin `--yes`; reemplazado en v0.3.1, ver §1 de [plan-v0.3.1.md](plan-v0.3.1.md)).
 - **Por qué no basta `git checkout -- .`:** restaura desde el índice (no deshace lo que está en stage), no borra archivos nuevos, desde un subdirectorio solo restaura esa parte y no ve un commit.
 - **Lo que `restore` no puede saber:** si un cambio era del usuario. Por eso solo se muta con `code/` limpio, y el `SKILL.md` repite `restore --yes` sin preguntar solo si la lista son los archivos que el agente mutó; si hay otros, la muestra y pregunta.
 - **Si el agente se corta a medias:** `code/` queda con cambios; `draft`, `publish` y `mutate` salen con `4` hasta restaurar, y `th-wt close` también lo bloquea (`dirty`).
@@ -366,6 +366,8 @@ Decisiones cerradas al implementarlo (decidido en la historia 5):
   - Solo cuentan los archivos que existen y están en el índice de esta ejecución (con `--path`, solo lo indexado bajo él; con `--path .wiki` o `--path <dir declarado>`/subdirectorio, el historial de esa fuente sigue aplicando). Un error de git en una fuente (repo roto, shallow sin commits…) se ignora sin abortar.
 - **Contenido y coincidencia por subcadena:** en lugar de `grep -lF` como dice la lista de arriba, la búsqueda en contenido es una búsqueda literal por subcadena hecha en la misma pasada de `awk` que extrae título y resumen (cada documento se lee una sola vez). Se acepta la coincidencia por subcadena (`ABC-12` también casa `ABC-123`) tanto en historial como en contenido (anotado con `# shortcut:` en el código).
 - **Texto con `--changed`:** sin clave (`ticket: null`), las filas mantienen exactamente el formato anterior (`* 1 ref `, `  2 refs`, `* 0 refs`). Con clave, la columna de marcas pasa a dos caracteres (`*` o espacio, y `T` o espacio) seguidos de un espacio y `<n> ref(s)` (p. ej. `*T 1 ref `, ` T 0 refs`, `   2 refs`); el presupuesto se calcula sobre esa misma fila.
+
+> La v0.3.1 (historia 6) añade como fuente del historial el del propio repo; ver [`plan-v0.3.1.md`](plan-v0.3.1.md). La v0.3.1 cambia además la coincidencia por subcadena por una con límites, en historial y contenido, y en la fuente del repo usa `--no-merges`.
 
 ### 8.3 Información del ticket desde Jira
 

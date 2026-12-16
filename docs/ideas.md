@@ -15,9 +15,8 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-wt list`: con `$HOME` como repo de dotfiles, un worktree sin `.git` informa el estado de ese repo (`git status` sube por los directorios padre) en lugar de `dirty: null`.
 - `th-wt list`: un proceso `jq` por worktree; unirlos en una sola llamada si hay decenas de worktrees. Con `--remote` suma otros dos por rama no contenida y el aviso del límite relee todas las filas: armar un mapa rama → PR más reciente con una sola llamada a `jq` antes del bucle.
 - `th-wt list` y mayúsculas: el prefijo de la raíz distingue mayúsculas, pero APFS no; un cambio de capitalización en la URL de `origin` oculta worktrees existentes. Resolverlo canonicalizando la capitalización de la raíz y de la URL.
-- `th-wt list`/`close`: `default` es el nombre corto `origin/<rama>` (ambiguo si existe una rama o tag local con ese nombre); usar `refs/remotes/origin/<rama>` como ya hacen `new` y `checkout`.
 - `th-wt close`: si la rama recibe un commit entre la lectura del `oid` y `list_rows`, el plan puede describir `merged` del commit nuevo y `unpushed` del anterior (el borrado sigue protegido por `update-ref`). Calcular `merged` sobre el `oid`.
-- `th-wt close`: el plan no ve worktrees bloqueados (`git worktree lock`) ni con submódulos; promete borrar y `--yes` sale con 4 (con lock, `--force` tampoco basta: git pide `-f -f`). Leer `locked` del porcelain en `list_rows` y mostrarlo en el plan.
+- `th-wt close`: el plan no ve worktrees con submódulos; promete borrar y `--yes` sale con 4.
 - `th-wt close` de una rama huérfana sin commits (`worktree add --orphan`): sale con 4 «no worktree» aunque `list` la muestra.
 - `th-wt close`/`checkout`: tratar como en uso las ramas que un `git rebase --update-refs` a medias va a mover (`rebase-merge/update-refs`); hoy solo se miran `head-name` y `BISECT_START`.
 
@@ -46,8 +45,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `.conf`: admitir rutas con espacios (hoy `link` toma una sola palabra; cambia el formato de la línea).
 - `.conf`: rechazar `node_modules` no cubre un `link` a un directorio que es a su vez un paquete del workspace (p. ej. un `packages/local` ignorado con su propio `package.json`): `pnpm install` crearía su `node_modules` a través del symlink en el checkout principal. Opciones: rechazar el enlace de directorios que contengan un `package.json`, o no instalar cuando hay enlaces a directorios.
 - `.conf`: `keep refs/heads/<rama>` u `keep origin/<rama>` pasan la validación (son nombres de rama válidos) pero nunca coinciden con la rama que se cierra, que se borra si está contenida. Rechazar o avisar de esos prefijos.
-- `.conf`: un origen de `link` dentro del checkout principal se acepta siempre, también el directorio git compartido (p. ej. `<checkout principal>/.wiki -> .git`): el worktree recibiría `.git/hooks` y `.git/config` del repo, y editarlos desde allí cambia los de todos los worktrees. Rechazar un origen que sea la ruta canónica de `git rev-parse --git-common-dir` o esté debajo; cubre también un git dir separado (`git init --separate-git-dir ~/gitdirs/demo.git`), que hoy pasa por estar dentro de `$HOME` y fuera del repo. Una `.wiki` que es un clon con su propio `.git` no está afectada.
-- `.conf`: si el checkout principal contiene la raíz de worktrees (un repo en `~`, como unos dotfiles, o `TH_WORKTREES_ROOT` dentro del repo), un `link` a esa raíz o a un worktree hermano se acepta, porque «dentro del checkout principal» se acepta antes de mirar la raíz de worktrees; el worktree recibiría un enlace a la carpeta que lo contiene. Comprobar el solapamiento con la raíz de worktrees antes de esa aceptación.
+- `check_root_overlap` y la búsqueda de worktrees de `list`, `link` y `close` comparan la raíz como texto; con la raíz escrita con otras mayúsculas o en otra normalización Unicode (APFS) no detectan el solapamiento con el checkout principal ni encuentran los worktrees. Comparar por identidad de archivo (`-ef`).
 
 ### Secretos
 
@@ -64,7 +62,6 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-ctx index`: casos de markdown fuera de lo que cubre el plan §5: un BOM UTF-8 al inicio del archivo (rompe el título y, antes de `---`, el front matter); el código con sangría de 4 espacios (hoy se trata como markdown y su `# …` puede salir como título); los encabezados setext (`===` / `---`); y, en el front matter, comentarios YAML (`title: Foo # c`) y bloques escalares (`title: >`). Y: cualquier fallo de `git rev-parse` se informa como «not a git repository» y se oculta el stderr de git (p. ej. `safe.directory`); y, sin verificar, un `awk` que cuente caracteres UTF-8 bajo `LC_ALL=C` (el onetrue-awk de segunda edición de Homebrew) subestimaría `tokens`.
 - `th-ctx index --changed`: si un archivo de la raíz se mueve a un subdirectorio con el mismo nombre (p. ej. `package.json` → `app/package.json`), su nombre viejo deja de ser único y ya no se busca (regla de archivos de la raíz, §7.2 de `plan-v0.2.md`), así que los documentos que citaban el archivo movido no salen.
 - `th-ctx index --changed`: ordenar al final los documentos que solo entran por enlazar a otro documento que la rama modificó (el enlace dice poco del impacto), sin quitarlos: si la rama borra o renombra ese documento, el enlace queda roto.
-- `th-ctx index --changed --ticket`: buscar la clave también en el historial del repo, limitado a los documentos indexados. En la prueba del trabajo (historia 5 de la v0.3), commits con la clave tocaban un `AGENTS.md` y un `README.md` del repo que salieron con `ticket: false`, porque hoy solo se busca en el historial de los symlinks seguidos y de los directorios `docs` declarados (§8.2 de `plan-v0.3.md`).
 
 ## `th-pr-review`
 
@@ -74,7 +71,6 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
 - `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
 - `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
-- `th-review restore --json` sin `--yes` devuelve `{restored: [...]}` con los archivos que restauraría, y parece que ya los restauró (visto en la prueba del trabajo, historia 5 de la v0.3). Usar otra clave en el dry-run (p. ej. `to_restore`) o añadir `dry_run: true`; cambia lo decidido en §7.4 de `plan-v0.3.md`.
 
 ## Instalación, CI y releases
 
@@ -91,7 +87,6 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 
 - Unificar la configuración de los skills: hoy `th-worktree` lee `repos/<owner>[/<repo>].conf`, `th-ctx` su propio `ctx.conf` global (solo `exclude` y `docs`) y `th-review` su propio `review.conf` global (`deps-prefix <owner> <comando>`, duplicado del `.conf` de `th-worktree`), porque los skills no comparten archivos. Un formato común permitiría exclusiones o prefijos por repo u organización en un solo lugar, y que `th-ctx index` leyera el `.conf` de `th-worktree` (también el de la organización) para indexar sus enlaces aunque estén fuera de las rutas habituales. Hay que decidir quién define y valida el formato: hoy `th-wt` rechaza con `4` toda acción que no conoce.
 - Varias cuentas o hosts de GitHub: hoy `list --remote` consulta `gh` con `owner/repo` (github.com, o `GH_HOST` para Enterprise) y no entiende alias SSH. Idea: un configurador propio de multicuentas (una o varias keys por cuenta) en el directorio de configuración, que resuelva cuenta y host por repo. Además, `th-review` (`resolve_pr_worktree`) descarta el host de `origin` y llama a `gh ... --repo owner/repo`, así que en GitHub Enterprise Server (host propio) `test` y `publish` consultarían `github.com` (Enterprise Cloud en `github.com` no está afectado); arreglo: pasar `HOST/OWNER/REPO` o `GH_HOST`.
-- Errores de uso (`bad_usage` de `th-wt`, `th-ctx` y `th-review`): tras el mensaje imprimen la ayuda completa (~25 líneas). Mostrar solo el mensaje y la línea `Usage:`, o «see --help».
 - MCP de documentación: un servidor MCP al que se le enlaza la documentación local (p. ej. `.wiki`) y que responde preguntas sobre ella con otro modelo o agente, para ahorrar tokens del modelo principal. Podría reemplazar o complementar `th-repo-context`.
 - Skill `th-pair-lead` (nombre tentativo): el agente principal hace de TL y delega cada ciclo TDD a un subagente «driver» (definido en `.claude/agents/`, con modelo y esfuerzo propios). Objetivo a futuro: un flujo autónomo de agentes que desarrolle un feature completo, del plan a la revisión. Aprendizajes de la story 3, donde se probó a mano:
   - Haiku sirve para refactors mecánicos con la spec cerrada; Sonnet, para TDD con casos de borde y criterio propio.

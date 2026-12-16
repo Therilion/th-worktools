@@ -80,9 +80,11 @@ expect_usage_error() {
   run_review "$TMP/norepo" "$@"
   [ "$rc" = 2 ] || fail "$name: ($*): exit=$rc, esperado 2: [$err]"
   case "$err" in "th-review: "*) ;; *) fail "$name: ($*): falta prefijo th-review: [$err]" ;; esac
-  case "$err" in *Usage:*) ;; *) fail "$name: ($*): falta Usage en stderr: [$err]" ;; esac
+  [ "$(wc -l < "$TMP/review.err" | tr -d ' ')" = 2 ] || fail "$name: ($*): stderr no tiene 2 líneas: [$err]"
+  [ "${err#*$'\n'}" = "$usage_line" ] || fail "$name: ($*): línea de uso inesperada: [$err]"
   [ -z "$out" ] || fail "$name: ($*): stdout no vacío: [$out]"
 }
+usage_line="Usage: th-review start [--base <branch>] [--json] (see th-review start --help)"
 expect_usage_error start --bogus
 expect_usage_error start --yes
 expect_usage_error start extra
