@@ -135,7 +135,7 @@ exclude notas-locales
 ```
 
 - **Formato:** `docs <owner>/<repo> <dir>`, exactamente 3 campos. Puede haber varias líneas por repo. Un repo sin líneas `docs` se indexa como antes (con `sources: []`).
-- **Repo actual:** `<owner>/<repo>` se deriva de `git config --get remote.origin.url` con la misma lógica que `th-wt` (§7 de `plan-v0.1.md`) y se compara de forma exacta (cadena) con el de cada línea. Sin `origin` o con una URL no soportada, las líneas `docs` se ignoran en silencio.
+- **Repo actual:** `<owner>/<repo>` se deriva de `git config --get remote.origin.url` con la misma lógica que `th-wt` (§6 de `constitucion.md`) y se compara de forma exacta (cadena) con el de cada línea. Sin `origin` o con una URL no soportada, las líneas `docs` se ignoran en silencio.
 - **`<dir>`:** absoluta o empezando por `~/` (se expande a `$HOME`; `~` solo o `~user/` no valen). Se quita una `/` final.
 - **Validaciones en todas las líneas `docs`**, sean del repo que sean (código `4`, con `th-ctx: <ctx.conf>:<línea>: <motivo>`):
   - Número de campos distinto de 3, o `<owner>/<repo>` que no pasa la comprobación de `th-wt` (al menos dos segmentos, sin segmentos vacíos, `.` ni `..`, sin `:` ni `@`): `expected 'docs <owner>/<repo> <dir>'`.

@@ -3,53 +3,19 @@
 > Documento de contexto para desarrollar el kit con agentes (Claude Code / Antigravity).
 > Es la fuente de las decisiones tomadas. Si algo cambia, se actualiza aquí primero.
 > Ubicación sugerida en el repo: `docs/plan-v0.1.md`.
+> Desde la v0.3.2, los principios y convenciones permanentes viven en [`constitucion.md`](constitucion.md); aquí queda lo propio de la v0.1.
 
 ---
 
 ## 1. Qué es
 
-Kit personal y **público** de skills y scripts para agentes de código, compatible con **Claude Code** y **Antigravity CLI**, usado tanto en repos personales como del trabajo. También funciona como pieza de portafolio.
-
-**Principios**
-
-- **Estándar Agent Skills** (`SKILL.md`). Las extensiones propias de un agente se usan solo si el skill sigue funcionando cuando el otro agente las ignora.
-- **Nada se escribe en los repos donde se usa el kit.** Todo vive en el kit, en `~/.config/th-worktools/` o en `~/.worktrees/`.
-- **Herramientas externas opcionales:** se usan si están instaladas y se omiten si no.
-- **Efectos secundarios:** dry-run por defecto; `--yes` para ejecutar.
-- **Alcance chico:** cada versión cierra con un DoD. Las ideas nuevas se anotan; no se implementan fuera de su versión.
+Movido a [`constitucion.md`](constitucion.md) §1.
 
 ---
 
 ## 2. Decisiones tomadas
 
-| Tema | Decisión |
-|---|---|
-| Nombre | `th-worktools`; todos los skills usan el prefijo `th-` |
-| Agentes | Claude Code y Antigravity CLI. Codex y Pi quedan fuera de alcance |
-| Ubicación del kit | `~/.local/share/th-worktools` (ruta fija; puede ser un symlink al clon de desarrollo) |
-| Raíz de worktrees | `~/.worktrees` (configurable con `TH_WORKTREES_ROOT`) |
-| Layout de worktrees | `<root>/<owner>/<repo>/<rama-normalizada>` y PRs en `<root>/<owner>/<repo>/pr-reviews/pr-<n>/code` |
-| Lenguaje de scripts | bash compatible con 3.2. TypeScript solo si un script se vuelve inmanejable |
-| Dependencias requeridas | `git`, `jq`; `gh` solo para funciones de GitHub |
-| Dependencias opcionales | `codegraph` |
-| Plataforma de código | GitHub (`gh`). GitLab queda fuera de la v0.1 |
-| Indexador de código | codegraph (opcional). Serena y graphify descartados por ahora |
-| Distribución | `install.sh` propio con symlinks (no `npx skills`) |
-| Visibilidad | Repo público: ningún dato del trabajo entra al repo |
-
-### Por qué la ubicación del kit es fija
-
-Tres cosas dependen de esa ruta. Si se mueve, se rompen todas:
-
-1. Los symlinks desde `~/.claude/skills/` y la ruta global de Antigravity.
-2. La ruta fija en cada `SKILL.md`: `"$HOME/.local/share/th-worktools/skills/<skill>/scripts/…"`. En los dos agentes, esa ruta es la única forma de encontrar los scripts.
-3. Los enlaces en `~/.local/bin/` para usar los scripts desde la terminal.
-
-El clon de desarrollo puede vivir donde sea; la ruta fija apunta a él:
-
-```bash
-ln -s ~/dev/th-worktools ~/.local/share/th-worktools
-```
+Movido a [`constitucion.md`](constitucion.md) §2.
 
 ---
 
@@ -88,102 +54,25 @@ th-worktools/
 └── .github/workflows/ci.yml
 ```
 
-**Los skills no comparten archivos entre sí**, porque el estándar no lo contempla. Si dos skills necesitan la misma lógica, se duplica (si es poca) o se compone por instrucciones: "usa el skill th-…".
+**Los skills no comparten archivos entre sí:** movido a [`constitucion.md`](constitucion.md) §3.
 
 ---
 
 ## 4. Convenciones de skills
 
-- `name` igual al nombre de la carpeta: prefijo `th-`, minúsculas y guiones.
-- `description`: qué hace y cuándo usarlo. Si el skill tiene efectos secundarios, agregar: *"Úsalo solo cuando el usuario lo pida explícitamente."*
-- `disable-model-invocation: true` en los skills con efectos secundarios. Claude Code y Antigravity (agy 1.5.3) lo respetan: el modelo no ve el skill y solo se invoca con `/<name>`. La descripción también es restrictiva, por si un agente lo ignora.
-- `SKILL.md` de menos de 500 líneas; el detalle va a `references/`.
-- El cuerpo no nombra herramientas de un agente específico: "lee el archivo", no "usa Read".
-- **Rutas a scripts, siempre con la ruta fija, sin llaves:**
-  ```
-  "$HOME/.local/share/th-worktools/skills/th-worktree/scripts/th-wt"
-  ```
-  Nunca `scripts/th-wt` a secas: el agente ejecuta desde el repo del usuario, no desde la carpeta del skill (fue el bug de `ce-worktree` en compound-engineering). Nunca `${…}`: Claude Code pide permiso siempre ante un comando con variables entre llaves, sea cual sea la regla (#13), y eso rompe los permisos sugeridos de §13. `tests/lint-skills.sh` lo verifica.
-- Acciones de un mismo dominio = **subcomandos como argumentos**, no un skill por acción (ver §9).
+Movido a [`constitucion.md`](constitucion.md) §3.
 
 ---
 
 ## 5. Convenciones de scripts
 
-- Shebang `#!/usr/bin/env bash` y `set -euo pipefail`.
-- **Sin prompts interactivos** (`read`): los agentes ejecutan sin TTY y el script quedaría colgado.
-- **Efectos secundarios:** sin `--yes` solo se muestra el plan (dry-run); con `--yes` se ejecuta.
-- **Salida:** mensajes para personas a stderr (excepción: `--help`/`-h` y, sin `--json`, las filas de `list` van a stdout para poder filtrarlas con `grep`; sus avisos siguen en stderr). `new`, `checkout` y `pr` escriben siempre (con o sin `--json`) una línea de progreso `th-wt: …` por stderr antes de cada fase lenta (fetch, creación del worktree, `.conf`, instalación de dependencias, codegraph) y, sin `--json`, un resumen con etiquetas alineadas por stderr al terminar bien (§11, paso 9). Con `--json`, un único objeto JSON a stdout, generado con `jq` (`-n` o `-s`), nunca a mano.
-- **Códigos de salida:** `0` OK · `1` error · `2` uso incorrecto · `3` dependencia faltante · `4` precondición no cumplida (cambios sin commitear, destino existente, `origin` o GitHub inaccesibles, etc.).
-- `--help` en cada entrypoint.
-- **Nunca imprimir el contenido** de archivos de entorno o configuración sensible; solo nombres de archivo.
-- **Resolver la propia ubicación siguiendo symlinks**, porque el script puede invocarse desde `~/.local/bin`:
-
-```bash
-src="${BASH_SOURCE[0]}"
-case "$src" in */*) ;; *) src="./$src" ;; esac
-while [ -L "$src" ]; do
-  dir="$(cd -P "${src%/*}" && pwd)"
-  src="$(readlink "$src")"
-  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
-done
-SCRIPT_DIR="$(cd -P "${src%/*}" && pwd)"
-# shellcheck source=lib.sh source-path=SCRIPTDIR
-. "$SCRIPT_DIR/lib.sh"
-```
+Movido a [`constitucion.md`](constitucion.md) §4.
 
 ---
 
 ## 6. Compatibilidad macOS + Linux
 
-### Bash 3.2
-
-El objetivo es el bash de macOS (`/bin/bash`, 3.2). No basta con exigir el de Homebrew: los agentes no siempre heredan tu `PATH` completo, y `#!/usr/bin/env bash` puede resolver al bash del sistema.
-
-**No usar:**
-
-- `declare -A` (arrays asociativos), `mapfile` / `readarray`
-- `local -n`, `[[ -v var ]]`, `wait -n`, `coproc`, `|&`
-- `${var,,}` / `${var^^}` (usar `tr '[:upper:]' '[:lower:]'`)
-
-**Trampas:**
-
-- Array vacío con `set -u` falla en bash < 4.4 → usar `${arr[@]+"${arr[@]}"}`.
-- `local x=$(cmd)` oculta el código de salida de `cmd` → declararla y asignarla en dos líneas (`local x; x=$(cmd)`).
-- `case … esac` dentro de `$( … )` falla en 3.2 (parsea mal el `)` de los patrones) → moverlo a una función.
-- El entrypoint `th-wt` usa solo builtins antes de la comprobación de dependencias (`${src%/*}`, no `dirname`), porque los tests lo ejecutan con un `PATH` mínimo sin `dirname`.
-
-### GNU (Linux) vs BSD (macOS)
-
-| Evitar | Usar |
-|---|---|
-| `sed -i` (cambia la sintaxis) | escribir a un temporal y luego `mv` |
-| `sed -r` | `sed -E` |
-| `readlink -f`, `realpath` | `cd -P "$dir" && pwd` |
-| `date -d` / `date -v` | evitar aritmética de fechas; `date +%s` está bien |
-| `stat -c` / `stat -f` | evitar `stat` |
-| `grep -P` | `grep -E` |
-| `find -printf`, `xargs -r`, `sort -V` | bucles `while IFS= read -r` |
-| `mktemp -t prefijo` | `mktemp -d "${TMPDIR:-/tmp}/th.XXXXXX"` |
-| `wc -l` sin más | `wc -l \| tr -d ' '` (macOS agrega espacios) |
-
-Funcionan igual en ambos: `find -L`, `find -maxdepth`, `cp -a`, `ln -sfn`, `sed -E`, `mktemp -d`.
-
-### JSON
-
-- `jq` es dependencia **requerida**: se declara en el README y se verifica al inicio (código de salida `3` si falta).
-- Para la salida de `gh`, preferir `gh … --json campos --jq 'expr'`: menos procesos y sin pipes.
-- `jq` para todo lo demás, incluida la construcción de la salida `--json` de los scripts.
-
-### Verificación
-
-- **ShellCheck** sobre todos los `.sh` y los entrypoints sin extensión (`th-wt`).
-- **CI** con matriz `macos-latest` + `ubuntu-latest` (§14).
-- Probar Linux en local con Podman:
-  ```bash
-  podman run --rm -v "$PWD":/w -w /w ubuntu:24.04 \
-    bash -c 'apt-get update -qq && apt-get install -y -qq git jq >/dev/null && tests/smoke.sh'
-  ```
+Movido a [`constitucion.md`](constitucion.md) §5.
 
 ---
 
@@ -191,8 +80,7 @@ Funcionan igual en ambos: `find -L`, `find -maxdepth`, `cp -a`, `ln -sfn`, `sed 
 
 ### Ubicación y precedencia
 
-- Directorio: `${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/`
-- Precedencia: **variable de entorno > archivo `config` > valor por defecto**.
+Movido a [`constitucion.md`](constitucion.md) §6.
 
 ### Global: `config`
 
@@ -271,7 +159,7 @@ No hay `copy`: multiplicaría secretos en disco, y una lista de nombres prohibid
    - Si es un directorio, todas las comparaciones de ruta del origen se hacen por identidad de archivo (`-ef`, recorriendo los ancestros), así que la grafía de mayúsculas o la normalización Unicode del symlink no cambian el resultado: su ruta canónica `t` se acepta si queda estrictamente dentro de la ruta canónica del checkout principal (`main`, comprobación prioritaria); si no, se acepta solo si queda estrictamente dentro del `$HOME` canónico (con `$HOME` resoluble y distinto de `/`, no el propio `$HOME`) y no es `main` ni un ancestro suyo, ni es la raíz global de worktrees (`$wt_root`, ya canónica, p. ej. `~/.worktrees`), un ancestro suyo ni algo dentro de ella. Si no, sale con `4`: `<p> resolves to <t>: a linked directory must be inside the main checkout or strictly inside $HOME, and must not contain the repo or overlap the worktrees root` (con los caracteres de control de `<t>` sustituidos por espacios).
 5. Ningún segmento de la ruta puede ser `node_modules` (`node_modules`, `packages/a/node_modules`, `node_modules/.bin`; sin distinguir mayúsculas, como en la 3), con o sin lockfile y con cualquier `TH_INSTALL_DEPS`: `pnpm install` / `npm ci` escribirían a través del symlink en el checkout principal. Motivo: `node_modules cannot be linked (the dependency install would write through the symlink into the main checkout): <ruta>`. `node_modules` es propio de cada worktree y lo instala `th-wt`.
 6. Si algún padre de la ruta ya existe en el worktree, debe ser un directorio real (no un archivo versionado ni un symlink).
-7. **Debe estar ignorada por git en el worktree nuevo** (`git check-ignore -q <ruta>` antes de crear el enlace: git la ve como archivo, igual que al symlink, y usa el `.gitignore` de la rama abierta). Así nunca se enlaza un archivo versionado y no hay riesgo de commitearlo (`link?` omite en silencio una ruta versionada y solo falla si no está versionada ni ignorada). Si solo está ignorada como directorio (`.wiki/`), se rechaza con un mensaje que lo explica (ver «Gitignore y symlinks», §8).
+7. **Debe estar ignorada por git en el worktree nuevo** (`git check-ignore -q <ruta>` antes de crear el enlace: git la ve como archivo, igual que al symlink, y usa el `.gitignore` de la rama abierta). Así nunca se enlaza un archivo versionado y no hay riesgo de commitearlo (`link?` omite en silencio una ruta versionada y solo falla si no está versionada ni ignorada). Si solo está ignorada como directorio (`.wiki/`), se rechaza con un mensaje que lo explica (ver «Gitignore y symlinks», [`constitucion.md`](constitucion.md) §7).
 
 El error es `th-wt: <ruta del .conf>:<línea>: <motivo>`. Un worktree sin `.conf` no enlaza nada y no avisa. Una rama local que ya existía y se abrió con `checkout` se conserva siempre.
 
@@ -279,70 +167,25 @@ El error es `th-wt: <ruta del .conf>:<línea>: <motivo>`. Un worktree sin `.conf
 
 ### Derivación de `<owner>/<repo>`
 
-| Remote | Resultado |
-|---|---|
-| `git@github.com:owner/repo.git` | `owner/repo` |
-| `git@github-work:acme/demo` (alias SSH) | `owner/repo` |
-| `https://github.com/owner/repo(.git)` | `owner/repo` |
-| `GitLab con subgrupos group/sub/repo` | `group/sub/repo` (ruta completa, sin host) |
-| Sin `origin` | `_local/<nombre-del-directorio>` |
-
-- **Nombre del repo principal**, también cuando se ejecuta desde un worktree:
-  `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`
-- **Ramas normalizadas:** `/` → `-` en el nombre del directorio; la rama conserva su nombre real.
-- **Nombre reservado:** `pr-reviews`.
+Movido a [`constitucion.md`](constitucion.md) §6.
 
 ---
 
 ## 8. Seguridad y privacidad
 
-### Archivos de entorno (`.env*`)
-
-**Riesgos:**
-
-- Copias del mismo secreto multiplicadas en disco.
-- Restos en worktrees abandonados.
-- Lectura por el agente: el contenido entra al contexto del modelo y se envía al proveedor.
-- Commit accidental.
-
-**Decisiones:**
-
-1. **Opt-in por repo.** Por defecto no se toca ningún `.env`.
-2. **Solo `link`, nunca copias:** queda una sola copia del secreto en disco, y al borrar el worktree solo desaparece el enlace (`git worktree remove` no sigue el symlink). Un worktree no puede tener valores propios (otro puerto, otra base de datos); idea en [`ideas.md`](ideas.md).
-3. **`pr` no aplica el `.conf`:** el código de un PR (de un fork, de un tercero) podría leer los secretos enlazados.
-4. **Validación con `git check-ignore`** (§7).
-5. **Los scripts nunca imprimen contenido**; el dry-run lista solo nombres.
-6. **Bloquear la lectura por parte de los agentes**, en la configuración de usuario (§13). Es una mitigación, no una garantía: un comando que ejecuta la aplicación igual carga las variables.
-
-### Gitignore y symlinks
-
-Una entrada con barra final (`.wiki/`) **no ignora un symlink**, porque para git un symlink es un archivo. Para los directorios enlazados, la entrada va **sin barra** (en el `.gitignore` o en el `.git/info/exclude` del repo, que es local y se comparte entre todos los worktrees). Lo agrega el usuario: el script no lo escribe, solo rechaza la entrada (§7, validación 7) y el agente sugiere la línea (la `<ruta>` sin barra).
-
-### Repo público
-
-- Ningún nombre de organización, repo, ruta interna, clave de ticket ni URL del trabajo entra al repo. Todo eso va a `~/.config/th-worktools/`.
-- `examples/config/` contiene solo valores ficticios.
-- Revisar el diff antes de cada push. Más adelante: `gitleaks` en CI.
+Movido a [`constitucion.md`](constitucion.md) §7.
 
 ---
 
 ## 9. Subcomandos
 
-**Un skill por dominio, con las acciones como argumentos.**
-
-- **Claude Code y Antigravity:** `/th-worktree new feature/login`, `/th-worktree cierra feature/login`. Con `disable-model-invocation` el modelo no ve el skill, así que sin la `/` no se activa. El texto tras el nombre llega al modelo en los dos agentes; el `SKILL.md` no usa `$ARGUMENTS`, porque Antigravity no lo sustituye.
-- El `SKILL.md` incluye una tabla que asocia cada subcomando con su invocación del script. Si las instrucciones de un subcomando crecen, se mueven a `references/<subcomando>.md`, que se lee solo cuando aplica.
-- La sintaxis `th:worktree`, con dos puntos, requiere empaquetar el kit como **plugin** de Claude Code (namespace `plugin:skill`). Queda fuera de la v0.1 y se evalúa después.
+Movido a [`constitucion.md`](constitucion.md) §8.
 
 ---
 
 ## 10. Herramientas y skills de terceros
 
-- **Preferir herramientas (CLI/MCP) a skills como dependencias:** su interfaz es estable y se detectan de forma determinista (`command -v codegraph`).
-- **Skills de terceros:** con una instrucción condicional en el `SKILL.md`: *"Si tienes disponible el skill X, úsalo para Y; si no, haz Z."* El modelo conoce su propia lista de skills.
-- **MCP** (por ejemplo, Jira): con el mismo patrón: *"Si tienes herramientas de Jira disponibles…"*.
-- **Riesgos:** el texto de un skill ajeno cambia con cada actualización, y su nombre puede cambiar o colisionar con otro.
-  **Mitigación:** instalarlos desde un tag o commit fijo, y listar en el README las dependencias opcionales con la versión probada.
+Movido a [`constitucion.md`](constitucion.md) §9.
 
 ---
 
@@ -576,15 +419,7 @@ Cuando todo esté marcado: release `v0.1.0` con release-please (#14), usarlo una
 
 ## 16. Hoja de ruta
 
-| Versión | Contenido |
-|---|---|
-| **v0.1** | `th-worktree` + instalación + CI |
-| v0.2 | `th-repo-context`: índice de documentación generado al vuelo (`find -L`, título y primer párrafo por documento) y selección de lo relevante |
-| v0.3 | `th-pr-review`: `pr-reviews/pr-<n>/{code,report.md,…}`, Stryker limitado a los archivos del diff, salida de tests resumida, comentarios en una sola review vía `gh api` con confirmación |
-| v0.4 | `th-integration-context`: documento de contexto entre repos, fuera de los repos |
-| Después | Skills de desarrollo, empaquetado como plugin (`th:…`), GitLab |
-
-Cada versión de la tabla es una línea de releases: la v0.2 empieza en `v0.2.0` (con `Release-As`) y lo que salga antes va como `v0.1.x`.
+Movida al [README](../README.md); cómo se versiona, en [`constitucion.md`](constitucion.md) §10.
 
 ---
 

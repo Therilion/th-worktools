@@ -2,7 +2,7 @@
 
 Patch de `th-pr-review` para monorepos Nx. Sale de usar el kit en tres revisiones reales: un PR de un repo con 16 proyectos Nx afectados y sin Stryker, y un PR del repo principal de trabajo revisado con agy (tres revisiones, una bloqueada por un `422`). El problema no está en `draft` ni en `publish` del primer intento. Está en el ciclo de re-revisión y en leer los resultados a mano.
 
-Las convenciones son las de [`plan-v0.1.md`](plan-v0.1.md) y [`AGENTS.md`](../AGENTS.md). Este plan solo cambia lo que dice cada historia.
+Las convenciones son las de [`constitucion.md`](constitucion.md) y [`AGENTS.md`](../AGENTS.md). Este plan solo cambia lo que dice cada historia.
 
 ---
 

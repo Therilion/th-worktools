@@ -1,6 +1,6 @@
 # Guía de desarrollo
 
-Cómo ejecutar las verificaciones y cómo están armados los tests del repositorio. Para las reglas del proyecto y de los scripts, consulta [`AGENTS.md`](../AGENTS.md) y [`docs/plan-v0.1.md` (§5 y §6)](plan-v0.1.md).
+Cómo ejecutar las verificaciones y cómo están armados los tests del repositorio. Para las reglas del proyecto y de los scripts, consulta [`AGENTS.md`](../AGENTS.md) y [`docs/constitucion.md` (§4 y §5)](constitucion.md).
 
 ---
 
@@ -36,7 +36,7 @@ PATH="/bin:$PATH" tests/smoke.sh
 
 ### Probar en Linux desde macOS (Podman)
 
-Para validar compatibilidad con herramientas GNU (Ubuntu) en local sin esperar a CI (`docs/plan-v0.1.md` §6):
+Para validar compatibilidad con herramientas GNU (Ubuntu) en local sin esperar a CI (`docs/constitucion.md` §5):
 
 ```bash
 podman run --rm -v "$PWD":/w -w /w ubuntu:24.04 \
@@ -127,9 +127,9 @@ Cuando un test necesita simular que `main` avanzó en `origin` sin que el clon l
 
 ### Compatibilidad con Bash 3.2 y BSD/GNU en los tests
 
-Los archivos de `tests/` pasan por ShellCheck y se ejecutan con `/bin/bash` 3.2 en macOS y en Ubuntu, por lo que deben respetar las mismas reglas de portabilidad descritas en [`docs/plan-v0.1.md` (§5 y §6)](plan-v0.1.md).
+Los archivos de `tests/` pasan por ShellCheck y se ejecutan con `/bin/bash` 3.2 en macOS y en Ubuntu, por lo que deben respetar las mismas reglas de portabilidad descritas en [`docs/constitucion.md` (§4 y §5)](constitucion.md).
 
 ## 3. Releases
 
-- Cada versión de la hoja de ruta del README es una línea de releases que empieza en `vX.Y.0`. Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como patch de la línea anterior.
+- Cada versión de la hoja de ruta del README es una línea de releases que empieza en `vX.Y.0`. Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como patch de la línea anterior. Las mejoras de un skill existente también salen como patch, con su propio plan ([`constitucion.md`](constitucion.md) §10).
 - El minor de cada versión se fija con el footer `Release-As: X.Y.Z`, que va al final del cuerpo del commit squash, como último párrafo y tras una línea en blanco (si va antes de la lista de commits, se ignora).
