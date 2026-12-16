@@ -82,8 +82,8 @@ reset_fakes() {
     "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc"
 }
 
-# 1. restore con code/ limpio: 0 y restored vacío
-name="restore con code/ limpio: 0 y restored vacío"
+# 1. restore con code/ limpio: 0 y lista vacía
+name="restore con code/ limpio: 0 y lista vacía"
 setup_pr_worktree 1
 for flag in --help -h; do
   run_review "$PR_CODE" restore "$flag"
@@ -103,12 +103,12 @@ run_review "$PR_CODE" restore
 run_review "$PR_CODE" restore --json
 [ "$rc" = 0 ] || fail "$name (dry-run json): exit=$rc, esperado 0: [$err]"
 [ -z "$err" ] || fail "$name (dry-run json): stderr no vacío: [$err]"
-printf '%s' "$out" | jq -e '.restored == [] and (keys == ["restored"])' >/dev/null || fail "$name (dry-run json): JSON=[$out]"
+printf '%s' "$out" | jq -e '. == {"dry_run": true, "to_restore": []}' >/dev/null || fail "$name (dry-run json): JSON=[$out]"
 
 run_review "$PR_CODE" restore --yes --json
 [ "$rc" = 0 ] || fail "$name (--yes --json): exit=$rc, esperado 0: [$err]"
 [ -z "$err" ] || fail "$name (--yes --json): stderr no vacío: [$err]"
-printf '%s' "$out" | jq -e '.restored == [] and (keys == ["restored"])' >/dev/null || fail "$name (--yes --json): JSON=[$out]"
+printf '%s' "$out" | jq -e '. == {"dry_run": false, "restored": []}' >/dev/null || fail "$name (--yes --json): JSON=[$out]"
 pass "$name"
 
 # 2. restore sin --yes lista los archivos y no toca nada
@@ -129,7 +129,7 @@ done
 run_review "$PR_CODE" restore --json
 [ "$rc" = 0 ] || fail "$name (json): exit=$rc, esperado 0: [$err]"
 [ -z "$err" ] || fail "$name (json): stderr no vacío: [$err]"
-printf '%s' "$out" | jq -e '(.restored | sort) == ["app.txt","new.txt","staged.txt"]' >/dev/null || fail "$name (json): JSON=[$out]"
+printf '%s' "$out" | jq -e '.dry_run == true and (.to_restore | sort) == ["app.txt","new.txt","staged.txt"] and (has("restored") | not)' >/dev/null || fail "$name (json): JSON=[$out]"
 
 [ "$(cat "$PR_CODE/app.txt")" = "modificado" ] || fail "$name: modificó app.txt en dry-run"
 [ -f "$PR_CODE/new.txt" ] || fail "$name: borró new.txt en dry-run"
@@ -144,7 +144,7 @@ printf 'mutado\n' > "$PR_CODE/app.txt"
 run_review "$PR_CODE" restore --yes --json
 [ "$rc" = 0 ] || fail "$name (json): exit=$rc, esperado 0: [$err]"
 [ -z "$err" ] || fail "$name (json): stderr no vacío: [$err]"
-printf '%s' "$out" | jq -e '.restored == ["app.txt"]' >/dev/null || fail "$name (json): JSON=[$out]"
+printf '%s' "$out" | jq -e '. == {"dry_run": false, "restored": ["app.txt"]}' >/dev/null || fail "$name (json): JSON=[$out]"
 expected_app="$(printf 'linea 1\nlinea 2\n')"
 [ "$(cat "$PR_CODE/app.txt")" = "$expected_app" ] || fail "$name: app.txt no restaurado"
 [ -z "$(git -C "$PR_CODE" status --porcelain)" ] || fail "$name: worktree no quedó limpio"
