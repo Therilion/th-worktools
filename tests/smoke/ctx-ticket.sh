@@ -376,3 +376,83 @@ printf '' >"$CONF"
 run "$R" index --changed --json
 check '.docs | map([.path, .ticket]) == [[".wiki/say \"hi\".md", true]]'
 pass "$name"
+
+name="commit del repo con la clave que toca AGENTS.md y README.md: ticket:true en JSON y marca T en texto"
+R="$TMP/t19"
+new_repo "$R"
+put "$R" README.md '# Repo' '' 'Sin clave en texto.'
+commit "$R" 'ABC-12: agrega README'
+put "$R" src/x.ts uno
+publish "$R" feat/ABC-12-repo
+put "$R" AGENTS.md '# Agents' '' 'Sin clave en texto.'
+commit "$R" 'ABC-12: agrega AGENTS'
+run "$R" index --changed --json
+check '.docs | map([.path, .ticket]) == [["AGENTS.md", true], ["README.md", true]]'
+run "$R" index --changed
+[ "$rc" = 0 ] || fail "$name: (texto) exit=$rc: [$err]"
+want="$(printf '%s\n' \
+  'AGENTS.md  ~N  *T 0 refs  Agents — Sin clave en texto.' \
+  'README.md  ~N   T 0 refs  Repo — Sin clave en texto.')"
+[ "$(printf '%s\n' "$out" | sed -E 's/~[0-9]+/~N/')" = "$want" ] || fail "$name: filas: [$out]"
+pass "$name"
+
+name="commit del repo con la clave que solo toca código: ningún documento con ticket:true y el código no sale"
+R="$TMP/t20"
+new_repo "$R"
+put "$R" src/x.ts uno
+put "$R" docs/a.md '# A' '' 'Ver src/x.ts.'
+put "$R" docs/b.md '# B' '' 'Texto.'
+publish "$R" feat/ABC-12-code
+put "$R" src/x.ts dos
+commit "$R" 'ABC-12: toca solo código'
+run "$R" index --changed --json
+check '.docs | map([.path, .ticket]) == [["docs/a.md", false]]'
+pass "$name"
+
+name="con --path docs solo se marcan los documentos del repo bajo docs"
+R="$TMP/t21"
+new_repo "$R"
+put "$R" src/x.ts uno
+publish "$R" feat/ABC-12-subdir
+put "$R" README.md '# Repo' '' 'Sin clave en texto.'
+put "$R" docs/a.md '# A' '' 'Sin clave en texto.'
+commit "$R" 'ABC-12: toca README y docs/a.md'
+run "$R" index --changed --path docs --json
+check '.docs | map([.path, .ticket]) == [["docs/a.md", true]]'
+pass "$name"
+
+name="merge de main en la rama: los docs que trajo main no salen con ticket:true"
+R="$TMP/t22"
+new_repo "$R"
+put "$R" docs/other.md '# Other' '' 'Sin clave en texto.'
+publish "$R" feat/ABC-12-x
+git -C "$R" checkout -q main
+put "$R" docs/other.md '# Other' '' 'Editado en main.'
+commit "$R" 'docs: edita other'
+git -C "$R" checkout -q feat/ABC-12-x
+git -C "$R" merge -q --no-ff --no-edit main
+run "$R" index --changed --json
+check '.ticket == "ABC-12" and (.docs | map([.path, .ticket]) == [["docs/other.md", false]])'
+pass "$name"
+
+name="clave ABC-1: no casa ABC-12 ni XABC-1 en historial ni en contenido; sí casa 'ABC-1:' y 'ABC-1' al final de línea"
+R="$TMP/t23"
+new_repo "$R"
+put "$R" README.md '# Repo' '' 'Texto.'
+publish "$R" feat/limites
+put "$R" docs/h-colon.md '# H1' '' 'Texto.'
+commit "$R" 'ABC-1: dos puntos'
+put "$R" docs/h-eol.md '# H2' '' 'Texto.'
+commit "$R" $'chore: varias lineas\n\nCierra ABC-1\nOtra linea'
+put "$R" docs/h-12.md '# H3' '' 'Texto.'
+commit "$R" 'ABC-12: otra clave'
+put "$R" docs/h-x.md '# H4' '' 'Texto.'
+commit "$R" 'XABC-1: otro proyecto'
+put "$R" docs/c-colon.md '# C1' '' 'ABC-1: texto.'
+put "$R" docs/c-eol.md '# C2' '' 'Ver ABC-1' 'y más.'
+put "$R" docs/c-12.md '# C3' '' 'Ver ABC-12.'
+put "$R" docs/c-x.md '# C4' '' 'Ver XABC-1 y xABC-1.'
+commit "$R" 'docs: contenido'
+run "$R" index --changed --ticket ABC-1 --json
+check '.docs | map([.path, .ticket]) == [["docs/c-colon.md", true], ["docs/c-eol.md", true], ["docs/h-colon.md", true], ["docs/h-eol.md", true], ["docs/c-12.md", false], ["docs/c-x.md", false], ["docs/h-12.md", false], ["docs/h-x.md", false]]'
+pass "$name"
