@@ -15,9 +15,8 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-wt list`: con `$HOME` como repo de dotfiles, un worktree sin `.git` informa el estado de ese repo (`git status` sube por los directorios padre) en lugar de `dirty: null`.
 - `th-wt list`: un proceso `jq` por worktree; unirlos en una sola llamada si hay decenas de worktrees. Con `--remote` suma otros dos por rama no contenida y el aviso del límite relee todas las filas: armar un mapa rama → PR más reciente con una sola llamada a `jq` antes del bucle.
 - `th-wt list` y mayúsculas: el prefijo de la raíz distingue mayúsculas, pero APFS no; un cambio de capitalización en la URL de `origin` oculta worktrees existentes. Resolverlo canonicalizando la capitalización de la raíz y de la URL.
-- `th-wt list`/`close`: `default` es el nombre corto `origin/<rama>` (ambiguo si existe una rama o tag local con ese nombre); usar `refs/remotes/origin/<rama>` como ya hacen `new` y `checkout`.
 - `th-wt close`: si la rama recibe un commit entre la lectura del `oid` y `list_rows`, el plan puede describir `merged` del commit nuevo y `unpushed` del anterior (el borrado sigue protegido por `update-ref`). Calcular `merged` sobre el `oid`.
-- `th-wt close`: el plan no ve worktrees bloqueados (`git worktree lock`) ni con submódulos; promete borrar y `--yes` sale con 4 (con lock, `--force` tampoco basta: git pide `-f -f`). Leer `locked` del porcelain en `list_rows` y mostrarlo en el plan.
+- `th-wt close`: el plan no ve worktrees con submódulos; promete borrar y `--yes` sale con 4.
 - `th-wt close` de una rama huérfana sin commits (`worktree add --orphan`): sale con 4 «no worktree» aunque `list` la muestra.
 - `th-wt close`/`checkout`: tratar como en uso las ramas que un `git rebase --update-refs` a medias va a mover (`rebase-merge/update-refs`); hoy solo se miran `head-name` y `BISECT_START`.
 
@@ -46,8 +45,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `.conf`: admitir rutas con espacios (hoy `link` toma una sola palabra; cambia el formato de la línea).
 - `.conf`: rechazar `node_modules` no cubre un `link` a un directorio que es a su vez un paquete del workspace (p. ej. un `packages/local` ignorado con su propio `package.json`): `pnpm install` crearía su `node_modules` a través del symlink en el checkout principal. Opciones: rechazar el enlace de directorios que contengan un `package.json`, o no instalar cuando hay enlaces a directorios.
 - `.conf`: `keep refs/heads/<rama>` u `keep origin/<rama>` pasan la validación (son nombres de rama válidos) pero nunca coinciden con la rama que se cierra, que se borra si está contenida. Rechazar o avisar de esos prefijos.
-- `.conf`: un origen de `link` dentro del checkout principal se acepta siempre, también el directorio git compartido (p. ej. `<checkout principal>/.wiki -> .git`): el worktree recibiría `.git/hooks` y `.git/config` del repo, y editarlos desde allí cambia los de todos los worktrees. Rechazar un origen que sea la ruta canónica de `git rev-parse --git-common-dir` o esté debajo; cubre también un git dir separado (`git init --separate-git-dir ~/gitdirs/demo.git`), que hoy pasa por estar dentro de `$HOME` y fuera del repo. Una `.wiki` que es un clon con su propio `.git` no está afectada.
-- `.conf`: si el checkout principal contiene la raíz de worktrees (un repo en `~`, como unos dotfiles, o `TH_WORKTREES_ROOT` dentro del repo), un `link` a esa raíz o a un worktree hermano se acepta, porque «dentro del checkout principal» se acepta antes de mirar la raíz de worktrees; el worktree recibiría un enlace a la carpeta que lo contiene. Comprobar el solapamiento con la raíz de worktrees antes de esa aceptación.
+- `check_root_overlap` y la búsqueda de worktrees de `list`, `link` y `close` comparan la raíz como texto; con la raíz escrita con otras mayúsculas o en otra normalización Unicode (APFS) no detectan el solapamiento con el checkout principal ni encuentran los worktrees. Comparar por identidad de archivo (`-ef`).
 
 ### Secretos
 

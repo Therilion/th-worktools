@@ -51,7 +51,7 @@ match_keep_branch() {
 }
 
 close_worktree() {
-  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing unpushed ignored=[] unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n="" porcelain in_use cur_branch=""
+  local arg="" branch="" path_arg="" detached=false wt_info="" json=0 yes=0 force=0 remote=false prs=null pr covered lost path root default row oid why="" err here dirty merged missing locked unpushed ignored=[] unreadable=false kept="" keep_match="" del_wt=true del_br=false what is_pr=false left=[] created="" after_pr=null pr_n="" porcelain in_use cur_branch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
@@ -102,7 +102,7 @@ close_worktree() {
   fi
   # path goes last: read splits on tabs, so a path with spaces stays whole
   # covered: the PR was merged and no local commit came after it, so unpushed commits are in the PR
-  IFS=$'\t' read -r dirty merged missing covered pr ignored path < <(jq -r '[.dirty, .merged, .missing, (.pr.state == "MERGED" and .pr.ahead == false), (.pr | tojson), (.ignored | tojson), .path] | map(tostring) | join("\t")' <<<"$row")
+  IFS=$'\t' read -r dirty merged missing locked covered pr ignored path < <(jq -r '[.dirty, .merged, .missing, .locked, (.pr.state == "MERGED" and .pr.ahead == false), (.pr | tojson), (.ignored | tojson), .path] | map(tostring) | join("\t")' <<<"$row")
   [ "$dirty" != null ] || [ "$missing" = true ] || unreadable=true
   # a PR worktree is review/pr-<n> at pr-reviews/pr-<n>/code; the other files in pr-reviews/pr-<n>/ outlive it
   if [ "$detached" = false ] && is_pr_worktree "$branch" "$path" "$root"; then
@@ -126,7 +126,7 @@ close_worktree() {
   if [ "$detached" = false ]; then
     in_use="$(branch_in_use "$branch" "$wt_porcelain" "$path")" || exit 1
   fi
-  if { [ "$dirty" = true ] || [ "$unreadable" = true ] || [ "$lost" != 0 ]; } && [ "$force" = 0 ]; then del_wt=false
+  if [ "$locked" = true ] || { { [ "$dirty" = true ] || [ "$unreadable" = true ] || [ "$lost" != 0 ]; } && [ "$force" = 0 ]; }; then del_wt=false
   elif [ "$detached" = true ]; then :
   # a branch checked out elsewhere must survive: update-ref would leave that worktree on a dangling branch
   elif [ "$(grep -cxF "branch refs/heads/$branch" <<<"$wt_porcelain" || true)" -gt 1 ]; then kept="still checked out in another worktree"
@@ -136,23 +136,29 @@ close_worktree() {
   elif [ "$is_pr" = true ]; then kept="it may have commits of yours after the PR"
   elif match_keep_branch "$branch"; then kept="it is a long-lived branch (keep $keep_match)"
   elif [ "$covered" = false ] && [ "$merged" = null ]; then kept="default branch unknown (try: git remote set-head origin -a)"
-  elif [ "$covered" = false ] && [ "$merged" = false ]; then kept="not contained in $default$([ "$remote" = false ] || jq -r 'if . == null then " and it has no PR" elif .state == "MERGED" and .ahead == true then " and it has local commits after its merged PR #\(.number)" elif .state == "MERGED" then " and it cannot be compared with the head of its merged PR #\(.number)" else " and its PR #\(.number) is \(.state)" end' <<<"$pr")"
-  elif [ "$branch" = "${default#origin/}" ]; then kept="it is origin's default branch"
+  elif [ "$covered" = false ] && [ "$merged" = false ]; then kept="not contained in ${default#refs/remotes/}$([ "$remote" = false ] || jq -r 'if . == null then " and it has no PR" elif .state == "MERGED" and .ahead == true then " and it has local commits after its merged PR #\(.number)" elif .state == "MERGED" then " and it cannot be compared with the head of its merged PR #\(.number)" else " and its PR #\(.number) is \(.state)" end' <<<"$pr")"
+  elif [ "$branch" = "${default#refs/remotes/origin/}" ]; then kept="it is origin's default branch"
   else del_br=true; fi
   if [ "$del_wt" = false ]; then
-    [ "$dirty" != true ] || why="uncommitted changes"
-    if [ "$lost" = 0 ]; then :
-    elif [ "$detached" = true ]; then why="${why:+$why and }$lost commit(s) only in its detached HEAD"
-    elif [ "$is_pr" = false ]; then why="${why:+$why and }$lost unpushed commit(s)"
-    elif [ "$lost" = null ]; then why="${why:+$why and }cannot tell whether you have commits after the PR"
-    else why="${why:+$why and }$lost commit(s) of yours after the PR"; fi
-    [ -z "$why" ] || why="$why in $path"
-    [ "$unreadable" = false ] || why="${why:+$why; }cannot read git status of $path"
+    if [ "$force" = 0 ]; then
+      [ "$dirty" != true ] || why="uncommitted changes"
+      if [ "$lost" = 0 ]; then :
+      elif [ "$detached" = true ]; then why="${why:+$why and }$lost commit(s) only in its detached HEAD"
+      elif [ "$is_pr" = false ]; then why="${why:+$why and }$lost unpushed commit(s)"
+      elif [ "$lost" = null ]; then why="${why:+$why and }cannot tell whether you have commits after the PR"
+      else why="${why:+$why and }$lost commit(s) of yours after the PR"; fi
+      [ -z "$why" ] || why="$why in $path"
+      [ "$unreadable" = false ] || why="${why:+$why; }cannot read git status of $path"
+    fi
+    [ "$locked" = false ] || why="${why:+$why; }worktree is locked"
   fi
   if [ "$yes" = 1 ]; then
     here="$(pwd -P)"
     case "$here/" in "$path/"*) die 4 "cannot close $path from inside it: run close from another directory" ;; esac
-    [ "$del_wt" = true ] || die 4 "$why (use --force to close anyway)"
+    if [ "$del_wt" = false ]; then
+      if [ "$locked" = true ]; then die 4 "$why (unlock it first: git worktree unlock $path)"
+      else die 4 "$why (use --force to close anyway)"; fi
+    fi
     # re-read before deleting so a worktree added or switched since resolve_repo is still seen (a detached HEAD has no branch to protect)
     if [ "$detached" = false ]; then
       porcelain="$(worktree_porcelain)" || exit 1
@@ -203,9 +209,9 @@ close_worktree() {
     if [ "$del_br" = false ] && [ "$detached" = false ]; then echo "th-wt: branch $branch kept: $kept" >&2; fi
   fi
   if [ "$json" = 1 ]; then
-    jq -n --arg path "$path" --arg branch "$branch" --argjson detached "$detached" --argjson merged "$merged" --argjson dirty "$dirty" --argjson missing "$missing" --argjson ignored "$ignored" \
+    jq -n --arg path "$path" --arg branch "$branch" --argjson detached "$detached" --argjson merged "$merged" --argjson dirty "$dirty" --argjson missing "$missing" --argjson locked "$locked" --argjson ignored "$ignored" \
       --argjson unpushed "$unpushed" --argjson wt "$del_wt" --argjson br "$del_br" --argjson remote "$remote" --argjson pr "$pr" --argjson is_pr "$is_pr" --argjson left "${left:-[]}" --argjson after "$after_pr" \
-      '{path: $path, branch: (if $detached then null else $branch end), merged: $merged, dirty: $dirty, missing: $missing, ignored: $ignored, unpushed: $unpushed, delete: {worktree: $wt, branch: $br}}
+      '{path: $path, branch: (if $detached then null else $branch end), merged: $merged, dirty: $dirty, missing: $missing, locked: $locked, ignored: $ignored, unpushed: $unpushed, delete: {worktree: $wt, branch: $br}}
        + if $remote then {pr: $pr} else {} end
        + if $is_pr then {kept: $left, after_pr: $after} else {} end
        | if $is_pr then del(.unpushed) else . end'
@@ -236,7 +242,7 @@ close_worktree() {
     fi
     if [ "$remote" = true ]; then
       # a branch already contained in the default one is not looked up (same as list --remote)
-      echo "  pr:        $(jq -r --arg d "${default#origin/}" --arg m "$merged" 'if . == null then (if $m == "true" then "not checked (already contained in \($d))" else "none" end) else "#\(.number) \(.state) (base \(.base)\(if .base != $d then ", not the default branch" else "" end))\(if .ahead == null then ", cannot compare with PR head" elif .ahead then ", local commits after it" else "" end)" end' <<<"$pr")"
+      echo "  pr:        $(jq -r --arg d "${default#refs/remotes/origin/}" --arg m "$merged" 'if . == null then (if $m == "true" then "not checked (already contained in \($d))" else "none" end) else "#\(.number) \(.state) (base \(.base)\(if .base != $d then ", not the default branch" else "" end))\(if .ahead == null then ", cannot compare with PR head" elif .ahead then ", local commits after it" else "" end)" end' <<<"$pr")"
     fi
     echo "  ignored:   $(jq -r 'if . == null then "unknown" elif length == 0 then "none" else join(", ") end' <<<"$ignored")"
     [ "$is_pr" = false ] || echo "  kept:      $(jq -r 'if length == 0 then "none" else join(", ") end' <<<"${left:-[]}") (in ${path%/code})"

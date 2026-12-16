@@ -250,7 +250,7 @@ th-wt list [--remote] [--json]
 
 Lista los worktrees del repositorio actual ubicados bajo `~/.worktrees/<owner>/<repo>/` (omite el checkout principal y cualquier worktree fuera de esa raíz).
 
-Para cada worktree informa la rama (o `(detached)`), si el directorio falta (`missing`), si tiene cambios locales (`dirty`, comprobado con `git --no-optional-locks status --porcelain --untracked-files=normal` para no bloquear ni modificar el índice; lo que genera codegraph no cuenta, así que un worktree indexado sale limpio; los cambios en archivos que git versiona bajo `.codegraph/` sí) y si está contenida en la rama por defecto de `origin` (`merged`). Sin `--json`, las filas (una por worktree) van a **stdout**, así que se pueden filtrar (`th-wt list | grep login`); los avisos (como el del límite de PRs) y `no worktrees under ~/.worktrees/<owner>/<repo>/` van a **stderr**.
+Para cada worktree informa la rama (o `(detached)`), si el directorio falta (`missing`), si tiene cambios locales (`dirty`, comprobado con `git --no-optional-locks status --porcelain --untracked-files=normal` para no bloquear ni modificar el índice; lo que genera codegraph no cuenta, así que un worktree indexado sale limpio; los cambios en archivos que git versiona bajo `.codegraph/` sí), si está bloqueado con `git worktree lock` (`locked`; en texto añade `, locked` tras el estado: `clean, locked`, `dirty, locked`, `missing, locked`) y si está contenida en la rama por defecto de `origin` (`merged`, calculado contra `refs/remotes/origin/<default>` para que una rama o tag local llamado `origin/<default>` no influya; la salida muestra `origin/<default>`). Sin `--json`, las filas (una por worktree) van a **stdout**, así que se pueden filtrar (`th-wt list | grep login`); los avisos (como el del límite de PRs) y `no worktrees under ~/.worktrees/<owner>/<repo>/` van a **stderr**.
 
 **Flags:**
 
@@ -291,13 +291,13 @@ Muestra el plan de cierre (dry-run por defecto) o cierra (con `--yes`) el worktr
 
 **Reglas de bloqueo y borrado de rama:**
 
-1. **Bloqueo del worktree (`delete.worktree = false`):** sin `--force`, el cierre se bloquea si el worktree tiene cambios sin commitear (`dirty: true`), si `git status` falla existiendo el directorio (`dirty: null` con `missing: false`), o si la rama tiene commits que no están en ninguna ref `refs/remotes/origin/*` (`unpushed > 0`) y no están cubiertos por un PR mergeado.
+1. **Bloqueo del worktree (`delete.worktree = false`):** un worktree bloqueado con `git worktree lock` (`locked: true`) bloquea siempre el cierre, **también con `--force`** (el plan muestra `delete:    nothing (blocked: worktree is locked)` y `--yes` sale con `4` antes de tocar nada, sugiriendo `git worktree unlock <path>`). Además, sin `--force`, el cierre se bloquea si el worktree tiene cambios sin commitear (`dirty: true`), si `git status` falla existiendo el directorio (`dirty: null` con `missing: false`), o si la rama tiene commits que no están en ninguna ref `refs/remotes/origin/*` (`unpushed > 0`) y no están cubiertos por un PR mergeado.
 2. **Borrado de la rama (`delete.branch = true`):** cuando el worktree se puede borrar, la rama también se borra si está contenida en la rama por defecto (`merged: true`) o cubierta por un PR mergeado (`--remote` con `pr.state == "MERGED"` y `pr.ahead == false`), siempre que no sea la rama por defecto de `origin`, no coincida con un `keep <patrón>` del `.conf` de la organización o del repo (ver «Enlaces por repo (`.conf`)») y no esté abierta, en rebase o en bisect en otro worktree (incluido el checkout principal; motivo: `still checked out in another worktree`, `it is being rebased in <ruta>` o `it is being bisected in <ruta>`). En cualquier otro caso, se elimina el directorio del worktree pero se conserva la rama local e informa el motivo (`kept`). Con `keep` (`--force` tampoco la borra; no aplica a worktrees de PR en `pr-reviews/pr-<n>/code` ni a `HEAD` desacoplado): el plan en dry-run muestra `delete:    worktree only (branch kept: it is a long-lived branch (keep <pattern>))`, con `--yes` stderr escribe `th-wt: branch <branch> kept: it is a long-lived branch (keep <pattern>)` y el JSON mantiene `delete.branch: false`. `close` lee siempre ambos `.conf` (también con `--remote`, antes de cualquier acceso a la red): si alguna línea es inválida (incluida una entrada `link`, no `link?`, cuya ruta ya no existe en el checkout principal, o cualquier `link`/`link?` cuyo origen en el checkout principal es inválido), sale con código `4` (`th-wt: <conf>:<línea>: <motivo>`) y no borra nada.
 3. **Borrado seguro del ref:** `close --yes` lee el OID de `refs/heads/<branch>` al empezar y borra la rama con `git update-ref -d refs/heads/<branch> <oid>` (limpiando también la sección `branch.<branch>` en git config). Si la rama recibió un commit nuevo mientras corría `close`, `update-ref` falla, la rama se conserva con el commit intacto y el comando termina con `0` avisando `kept: it moved while closing`. Justo antes de borrar, `close --yes` vuelve a leer `git worktree list`: si el worktree ya no está en `<branch>` (alguien cambió de rama mientras corría `close`), sale con `4` (`<ruta> is no longer on branch <branch> (it changed while closing); nothing deleted`) sin borrar nada.
 4. **Archivos ignorados (`ignored`):** el plan lista los nombres de archivos y directorios ignorados por git en el worktree (con directorios colapsados como `build/`, sin mostrar nunca su contenido; no lista los symlinks creados por `link`, ni un directorio que solo contiene symlinks, porque borrarlos no pierde datos; tampoco lista lo que genera codegraph en `.codegraph/`, que `close --yes` borra a propósito, ni lo cuenta como `dirty`; si el repo versiona archivos bajo `.codegraph/`, los cambios en ellos sí cuentan como `dirty` y bloquean el cierre sin `--force`). Se eliminan con el directorio del worktree y nunca bloquean el cierre.
 5. **`.codegraph/` (con `--yes`):** si es un directorio real (no un symlink) y git no versiona nada dentro, `th-wt` borra `.codegraph/` él mismo justo antes de `git worktree remove`, sin ejecutar `codegraph` (no hace falta que esté instalado). No usa `codegraph uninit`: además de borrar la carpeta, quita los hooks de sincronización de git del `.git/hooks`, que comparten el checkout principal y todos los worktrees, y el kit no escribe en tu repo. Si git versiona algo bajo `.codegraph/`, `th-wt` no lo toca: `git worktree remove` se lleva el índice ignorado. `TH_CODEGRAPH=off` no afecta a `close`. El dry-run no toca nada.
 
-   Limitación conocida: `.codegraph/` se borra justo antes de `git worktree remove`; si ese `remove` falla (p. ej. un worktree bloqueado), el worktree se queda sin su índice. Regéneralo con `codegraph init -y` dentro de él.
+   Limitación conocida: `.codegraph/` se borra justo antes de `git worktree remove`; si ese `remove` falla (p. ej. un worktree con submódulos), el worktree se queda sin su índice. Regéneralo con `codegraph init -y` dentro de él.
 
 **Worktrees de PR (`pr-reviews/pr-<n>/code`):** `close review/pr-<n>` aplica reglas propias. Un worktree es de PR si su rama es `review/pr-<n>` y está en `pr-reviews/pr-<n>/code` con la misma `<n>`; cualquier otra combinación (una rama `review/…` creada con `new`, o otra rama activada dentro de `pr-reviews/pr-<n>/code`) se cierra con las reglas normales.
 
@@ -319,7 +319,7 @@ Muestra el plan de cierre (dry-run por defecto) o cierra (con `--yes`) el worktr
 |---|---|
 | `--remote` | Actualiza `origin/<default>` y consulta con `gh` los PRs de `<branch>` (hasta 1000). Si el PR más reciente del mismo repo está `MERGED` y `ahead: false`, los commits sin push cuentan como integrados en el PR (no bloquean) y la rama se borra al cerrar (salvo que sea la rama por defecto de `origin`, coincida con un `keep` del `.conf` o esté abierta, en rebase o en bisect en otro worktree). |
 | `--yes` | Ejecuta el cierre. Sin `--yes`, `close` actúa en modo dry-run: no modifica nada y sale con `0`. |
-| `--force` | Permite cerrar aunque haya cambios sin commitear, commits sin push o estado de git ilegible, y pasa `--force` a `git worktree remove`. La rama no integrada se sigue conservando; los cambios sin commitear y archivos ignorados del directorio se pierden. |
+| `--force` | Permite cerrar aunque haya cambios sin commitear, commits sin push o estado de git ilegible, y pasa `--force` a `git worktree remove` (no desbloquea un worktree con `git worktree lock`). La rama no integrada se sigue conservando; los cambios sin commitear y archivos ignorados del directorio se pierden. |
 | `--json` | Escribe en stdout un objeto JSON con el estado y lo que se borra (o se borraría). |
 
 **Ejemplos:**
@@ -349,8 +349,9 @@ th-wt close ~/.worktrees/acme/demo/feature-wip
 - La ruta no corresponde a ningún worktree de git o está fuera de `~/.worktrees/<owner>/<repo>/` (tenga o no rama) → código `4` (`no worktree at <ruta resuelta> under <root>`).
 - Con `--remote`: errores de acceso a `origin` o a `gh` (mismas causas que `list --remote`) → código `4` (sin borrar nada).
 - Con `--yes` ejecutado desde dentro del directorio del worktree a cerrar (o un subdirectorio suyo) → código `4` (`cannot close <path> from inside it: run close from another directory`).
-- Con `--yes` y sin `--force` cuando el cierre está bloqueado (`dirty: true`, `unpushed > 0` no cubiertos, commits solo en el `HEAD` desacoplado, o `git status` ilegible) → código `4` (`<motivo> (use --force to close anyway)`).
-- Con `--yes` cuando `git worktree remove` falla (por ejemplo, worktree bloqueado con `git worktree lock` o con submódulos) → código `4` (`git could not remove <path> (see git's message above)`).
+- Con `--yes` cuando el worktree está bloqueado con `git worktree lock` (`locked: true`, incluso con `--force`) → código `4` (`... worktree is locked ... (unlock it first: git worktree unlock <path>)`).
+- Con `--yes` y sin `--force` cuando el cierre está bloqueado por otro motivo (`dirty: true`, `unpushed > 0` no cubiertos, commits solo en el `HEAD` desacoplado, o `git status` ilegible) → código `4` (`<motivo> (use --force to close anyway)`).
+- Con `--yes` cuando `git worktree remove` falla (por ejemplo, un worktree con submódulos) → código `4` (`git could not remove <path> (see git's message above)`).
 
 ---
 
@@ -468,7 +469,7 @@ Límites conocidos:
 | `1` | Error de ejecución | **Todos:** falla `git worktree list` (`git worktree list failed`), al comprobar la raíz de worktrees o en cualquier lectura posterior; no se borra ni se crea nada.<br>**`new` / `checkout`:** falla `git worktree add` tras superar las validaciones previas (conflicto de refs como `conf` con `conf/x` o permisos de escritura en `~/.worktrees`), o falla el enlace de una entrada ya validada del `.conf` (se deshace la creación).<br>**`link`:** falla un `ln` tras validar (`cannot link <ruta> in <destino>`; los enlaces ya creados se quedan). |
 | `2` | Uso incorrecto | **Todos:** sin subcomando, subcomando desconocido, opción desconocida o argumento posicional inesperado.<br>**`new`:** falta `<branch>`, opción antes de `<branch>`, `--base` vacío o sin argumento, `<branch>` es `HEAD` o formato inválido de `<branch>` / `--base` (p. ej. `main~1`, `bad..name`).<br>**`checkout`:** falta `<branch>`, opción antes de `<branch>`, `<branch>` es `HEAD` o formato de rama inválido.<br>**`new` / `checkout`:** además, una rama cuyo nombre normalizado es `pr-reviews`.<br>**`pr`:** `<n>` ausente o que no es un entero positivo sin ceros a la izquierda.<br>**`close`:** falta `<branch\|path>`, más de un argumento posicional, formato de rama inválido o `--remote` con un worktree bajo la raíz con `HEAD` desacoplado.<br>**`link`:** falta `<branch>`, opción antes de `<branch>`, `<branch>` es `HEAD` o formato de rama inválido. |
 | `3` | Dependencia faltante | **Todos:** falta `git` o `jq` en `PATH`.<br>**`pr` / `list --remote` / `close --remote`:** falta `gh` en `PATH` (en `list --remote` y `close --remote`, solo si hay un worktree que consultar). |
-| `4` | Precondición no cumplida | **Todos:** fuera de un repositorio git, sin remote `origin` o URL de `origin` con formato no soportado, o configuración inválida (archivo `config` o variables de entorno; ver «Configuración»).<br>**`new`:** destino ya existente, la rama ya existe en local o en `origin`, `origin` inaccesible, `origin` sin rama por defecto (sin `--base`), o `--base` no existe en `origin` / falla el fetch.<br>**`checkout`:** destino ya existente, rama ya abierta, en rebase o en bisect en el checkout principal o en otro worktree, rama inexistente en local y en `refs/remotes/origin/<branch>` (sin `--remote`), o con `--remote` `origin` inaccesible / rama inexistente en `origin` / fallo de fetch.<br>**`new` / `checkout`:** además, una entrada inválida del `.conf` de la organización o del repo (`th-wt: <conf>:<línea>: <motivo>`; se deshace la creación).<br>**`pr`:** la ruta `pr-reviews/pr-<n>/code` o la rama `review/pr-<n>` ya existen, `gh pr view` falla o devuelve algo inesperado, o falla un fetch de `origin` (PR sin `refs/pull/<n>/head`, `origin` inaccesible, base ausente), o el commit traído no es el `headRefOid` de `gh`.<br>**`list --remote`:** si hay worktrees bajo la raíz: `origin` inaccesible, `origin` sin rama por defecto, fallo del fetch, fallo de `gh pr list` (sin autenticar o sin acceso) o salida JSON inesperada de `gh`.<br>**`close`:** `.conf` de la organización o del repo inválido (`th-wt: <conf>:<línea>: <motivo>`, incluida una entrada `link` (no `link?`) cuya ruta ya no existe en el checkout principal, o una entrada `link`/`link?` cuyo origen en el checkout principal es inválido; también con `--remote`, antes de usar la red, sin borrar nada), la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o no existe / es huérfana), o la ruta no tiene worktree bajo esa raíz (`no worktree at <ruta> under <root>`), errores de `--remote` (igual que `list --remote`), o con `--yes`: ejecutado desde dentro del worktree a cerrar, bloqueado por cambios sin commitear / commits sin push (o commits solo en el `HEAD` desacoplado; en un worktree de PR, commits propios posteriores al PR o desconocidos) / `git status` ilegible (sin `--force`), o fallo de `git worktree remove` (p. ej. worktree bloqueado con `git worktree lock`).<br>**`link`:** `<branch>` es `review/pr-*` o su worktree está bajo `pr-reviews/`, la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o solo está abierta en el checkout principal), el directorio del worktree ya no existe, una entrada inválida del `.conf` (`th-wt: <conf>:<línea>: <motivo>`; no se crea ningún enlace y el worktree se conserva) o una ruta ya ocupada en el worktree (`already exists in the worktree`). |
+| `4` | Precondición no cumplida | **Todos:** fuera de un repositorio git, sin remote `origin` o URL de `origin` con formato no soportado, o configuración inválida (archivo `config` o variables de entorno; ver «Configuración»).<br>**`new`:** destino ya existente, la rama ya existe en local o en `origin`, `origin` inaccesible, `origin` sin rama por defecto (sin `--base`), o `--base` no existe en `origin` / falla el fetch.<br>**`checkout`:** destino ya existente, rama ya abierta, en rebase o en bisect en el checkout principal o en otro worktree, rama inexistente en local y en `refs/remotes/origin/<branch>` (sin `--remote`), o con `--remote` `origin` inaccesible / rama inexistente en `origin` / fallo de fetch.<br>**`new` / `checkout`:** además, una entrada inválida del `.conf` de la organización o del repo (`th-wt: <conf>:<línea>: <motivo>`; se deshace la creación).<br>**`pr`:** la ruta `pr-reviews/pr-<n>/code` o la rama `review/pr-<n>` ya existen, `gh pr view` falla o devuelve algo inesperado, o falla un fetch de `origin` (PR sin `refs/pull/<n>/head`, `origin` inaccesible, base ausente), o el commit traído no es el `headRefOid` de `gh`.<br>**`list --remote`:** si hay worktrees bajo la raíz: `origin` inaccesible, `origin` sin rama por defecto, fallo del fetch, fallo de `gh pr list` (sin autenticar o sin acceso) o salida JSON inesperada de `gh`.<br>**`close`:** `.conf` de la organización o del repo inválido (`th-wt: <conf>:<línea>: <motivo>`, incluida una entrada `link` (no `link?`) cuya ruta ya no existe en el checkout principal, o una entrada `link`/`link?` cuyo origen en el checkout principal es inválido; también con `--remote`, antes de usar la red, sin borrar nada), la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o no existe / es huérfana), o la ruta no tiene worktree bajo esa raíz (`no worktree at <ruta> under <root>`), errores de `--remote` (igual que `list --remote`), o con `--yes`: ejecutado desde dentro del worktree a cerrar, bloqueado por `git worktree lock` (incluso con `--force`), o sin `--force` por cambios sin commitear / commits sin push (o commits solo en el `HEAD` desacoplado; en un worktree de PR, commits propios posteriores al PR o desconocidos) / `git status` ilegible, o fallo de `git worktree remove` (p. ej. worktree con submódulos).<br>**`link`:** `<branch>` es `review/pr-*` o su worktree está bajo `pr-reviews/`, la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o solo está abierta en el checkout principal), el directorio del worktree ya no existe, una entrada inválida del `.conf` (`th-wt: <conf>:<línea>: <motivo>`; no se crea ningún enlace y el worktree se conserva) o una ruta ya ocupada en el worktree (`already exists in the worktree`). |
 
 ---
 
@@ -521,7 +522,7 @@ El archivo se lee línea a línea, nunca con `source`. Las acciones son `link <r
 - Relativa, sin `/` inicial, sin segmentos `.`, `..` ni vacíos y sin barra final.
 - Sin globs (`*`, `?`, `[`).
 - Sin duplicados ni solapamientos con otra entrada (`docs` y `docs/local`).
-- Existir en el checkout principal y tener un origen válido (aplica a `link` y `link?`; un symlink roto no cuenta como ausente): no ser un symlink roto ni irresoluble; si resuelve a un archivo se acepta sin más comprobaciones, pero si resuelve a un directorio, su ruta canónica debe estar dentro del checkout principal (se comprueba primero) o estrictamente dentro de `$HOME` (con `$HOME` resoluble y distinto de `/`, nunca el propio `$HOME`), sin ser el repo ni un ancestro suyo ni solapar la raíz global de worktrees (ella, un ancestro suyo o algo dentro); todas estas comparaciones de ruta del origen se hacen por identidad de archivo (`-ef`), así que la grafía de mayúsculas o la normalización Unicode del symlink no cambian el resultado.
+- Existir en el checkout principal y tener un origen válido (aplica a `link` y `link?`; un symlink roto no cuenta como ausente): no ser un symlink roto ni irresoluble; su ruta canónica `t` (siguiendo la cadena de symlinks; todas las comparaciones de ruta se hacen por identidad de archivo con `-ef`, así que la grafía de mayúsculas o la normalización Unicode del symlink no cambian el resultado) nunca puede ser el directorio git común del repo (`git rev-parse --git-common-dir`, resuelto de forma canónica) ni estar dentro de él. Si resuelve a un archivo, solo se rechaza si está dentro de ese directorio git común (p. ej. `.envrc -> .git/config`); el resto de archivos se acepta sin más comprobaciones. El resto de reglas aplican solo si resuelve a un directorio: si `t` está estrictamente dentro del checkout principal (se comprueba antes que `$HOME`; p. ej. una `.wiki` que es un clon con su propio `.git`), se acepta salvo que solape la carpeta de worktrees de este repo (`<raíz>/<owner>/<repo>`: ella, un ancestro suyo como la raíz global o algo dentro como un worktree hermano; así un repo puede vivir dentro de `TH_WORKTREES_ROOT`, p. ej. `~/projects/demo` bajo `~/projects`); si no, `t` debe estar estrictamente dentro de `$HOME` (con `$HOME` resoluble y distinto de `/`, nunca el propio `$HOME`), sin ser el repo ni un ancestro suyo y sin solapar la raíz global de worktrees (ella, un ancestro suyo o algo dentro).
 - Si algún padre de la ruta ya existe en el worktree, ser un directorio real (no un archivo versionado ni un symlink).
 - Estar ignorada por git **en el worktree nuevo** (`git check-ignore`, con el `.gitignore` de la rama abierta). Git ve un symlink como un archivo, así que `.wiki/` con barra final no lo cubre: la entrada debe ir sin barra (`.wiki`) en el `.gitignore` o en el `.git/info/exclude` del repo, que es local y se comparte entre todos los worktrees. `th-wt` no escribe nunca en `.git/info/exclude`: lo añade el usuario. Una ruta versionada también se rechaza.
 
@@ -538,7 +539,8 @@ El archivo se lee línea a línea, nunca con `source`. Las acciones son `link <r
 | `<p> overlaps <q> (<otro conf>:<n>)` | Contenida en (o que contiene a) una entrada del otro `.conf` (organización o repo) que no es la misma ruta. |
 | `<p> does not exist in the main checkout (<main>)` | No existe en el checkout principal (solo `link`; `link?` la omite, salvo que sea un symlink roto, que falla con `4` en ambos). |
 | `<p> in the main checkout is a broken symlink or cannot be resolved` | El origen en el checkout principal es un symlink roto o no se puede resolver (`link` y `link?`; un symlink roto no cuenta como ausente). |
-| `<p> resolves to <t>: a linked directory must be inside the main checkout or strictly inside $HOME, and must not contain the repo or overlap the worktrees root` | El origen es un directorio fuera del checkout principal y fuera de `$HOME`, es el propio `$HOME`, es el repo o un ancestro suyo, o es la raíz global de worktrees, un ancestro suyo o algo dentro (todas las comparaciones de ruta del origen se hacen por identidad de archivo con `-ef`, sin depender de mayúsculas ni de normalización Unicode), o `$HOME` no se puede resolver o es `/` (`link` y `link?`; los caracteres de control de `<t>` salen como espacios). |
+| `<p> resolves to <t>: a linked path must not be the repo's git directory or be inside it` | El origen (directorio o archivo, siguiendo la cadena de symlinks) es el directorio git común del repo (`git rev-parse --git-common-dir`) o está dentro de él (p. ej. `.wiki -> .git`, algo dentro de `.git`, `.envrc -> .git/config`, y con un git dir separado de `git init --separate-git-dir`, donde git toma el propio git dir como checkout principal, se rechaza cualquier entrada como `link hooks` o `link config`; `link` y `link?`, los caracteres de control de `<t>` salen como espacios). |
+| `<p> resolves to <t>: a linked directory must be inside the main checkout or strictly inside $HOME, and must not contain the repo or overlap the worktrees root` | El origen es un directorio fuera del checkout principal y fuera de `$HOME`, es el propio `$HOME`, es el repo o un ancestro suyo, solapa la raíz de worktrees (dentro del checkout principal, `<raíz>/<owner>/<repo>`; fuera, la raíz global; comparaciones por `-ef`, sin depender de mayúsculas ni de normalización Unicode), o `$HOME` no se puede resolver o es `/` (`link` y `link?`; los caracteres de control de `<t>` salen como espacios). |
 | `<p>: parent <dir> in the worktree is not a directory` | Un padre existente en el worktree es un archivo o un symlink. |
 | `expected 'deps-prefix <command>'` | Falta el valor o hay más de una palabra. |
 | `deps-prefix must be a command name in PATH, without '/': <v>` | El valor contiene `/` (una ruta relativa ejecutaría un archivo de la rama). |
@@ -623,8 +625,9 @@ Devuelven un objeto con `repo` (`string`) y `worktrees` (`array` de objetos; `[]
 | `path` | `string` | Ruta absoluta del worktree. |
 | `branch` | `string \| null` | Nombre de la rama local, o `null` si el `HEAD` está desacoplado. |
 | `dirty` | `boolean \| null` | `true` si hay cambios en archivos seguidos o archivos sin seguimiento; `false` si está limpio (los ignorados no cuentan); `null` si no se pudo leer. |
-| `merged` | `boolean \| null` | `true` si la rama (o `HEAD`) es ancestro de `origin/<default>`; `false` si no lo es; `null` si no se pudo determinar. |
+| `merged` | `boolean \| null` | `true` si la rama (o `HEAD`) es ancestro de `refs/remotes/origin/<default>` (una rama o tag local `origin/<default>` no influye); `false` si no lo es; `null` si no se pudo determinar. |
 | `missing` | `boolean` | `true` si el directorio del worktree ya no existe en disco; `false` si existe. |
+| `locked` | `boolean` | `true` si el worktree está bloqueado con `git worktree lock`; `false` si no. |
 | `pr` | `object \| null` | **Solo presente con `--remote`.** Objeto `{number, state, base, ahead}` del PR más reciente del mismo repo para esa rama, o `null`. |
 
 Campos dentro de `pr` (cuando no es `null`):
@@ -647,7 +650,8 @@ Campos dentro de `pr` (cuando no es `null`):
       "branch": "feature/login",
       "dirty": false,
       "merged": false,
-      "missing": false
+      "missing": false,
+      "locked": false
     }
   ]
 }
@@ -665,6 +669,7 @@ Campos dentro de `pr` (cuando no es `null`):
       "dirty": false,
       "merged": false,
       "missing": false,
+      "locked": false,
       "pr": {
         "number": 42,
         "state": "MERGED",
@@ -687,6 +692,7 @@ Devuelven el mismo esquema en dry-run (sin `--yes`) y al ejecutar (con `--yes`):
 | `merged` | `boolean \| null` | Igual que en `list`. |
 | `dirty` | `boolean \| null` | Igual que en `list`. |
 | `missing` | `boolean` | Igual que en `list`. |
+| `locked` | `boolean` | Igual que en `list` (si es `true`, `delete.worktree` es `false` incluso con `--force`). |
 | `ignored` | `string[] \| null` | Nombres de archivos y directorios ignorados por git en el worktree (directorios colapsados con `/` final; sin symlinks ni directorios que solo los contienen); `[]` si no hay ninguno o si `missing` es `true`; `null` si falló `git status`. |
 | `unpushed` | `number` | Cantidad de commits de la rama que no están en ninguna ref `refs/remotes/origin/*`; con `HEAD` desacoplado, commits alcanzables solo desde ese `HEAD` (ni en ramas locales ni en `origin/*`). |
 | `delete.worktree` | `boolean` | `true` si el worktree se borra (o se puede borrar); `false` si está bloqueado en el dry-run. |
@@ -702,6 +708,7 @@ Devuelven el mismo esquema en dry-run (sin `--yes`) y al ejecutar (con `--yes`):
   "merged": true,
   "dirty": false,
   "missing": false,
+  "locked": false,
   "ignored": [
     ".env",
     "build/"
@@ -723,6 +730,7 @@ Devuelven el mismo esquema en dry-run (sin `--yes`) y al ejecutar (con `--yes`):
   "merged": false,
   "dirty": false,
   "missing": false,
+  "locked": false,
   "ignored": [],
   "unpushed": 2,
   "delete": {
@@ -747,6 +755,7 @@ Devuelven el mismo esquema en dry-run (sin `--yes`) y al ejecutar (con `--yes`):
   "merged": false,
   "dirty": false,
   "missing": false,
+  "locked": false,
   "ignored": [],
   "unpushed": 0,
   "delete": {
