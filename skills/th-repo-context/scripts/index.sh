@@ -19,6 +19,8 @@ BEGIN {
   # one alternation per block of 50 patterns, to skip whole blocks on the lines that mention none of them
   for (j = 1; j <= n; j++) { b = int((j + 49) / 50); re[b] = (j % 50 == 1 ? "" : re[b] "|") esc(pat[j]) }
   nre = int((n + 49) / 50)
+  # the key is validated (no regex metacharacters); it must not touch a letter or digit on the left nor a digit on the right
+  tre = "(^|[^A-Za-z0-9])" tkey "([^0-9]|$)"
   for (i = 1; i < ARGC; i++) {
     f = ARGV[i]
     if ((getline junk < f) < 0) {
@@ -53,8 +55,7 @@ FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0; se
   cur = idx[FILENAME]
   nlines[cur] = FNR
   bytes[cur] += length($0) + 1
-  # shortcut: substring match (ABC-12 also matches ABC-123), tighten to boundary match if false positives become noisy
-  if (tkey != "" && !(self in isticket) && index($0, tkey) > 0) isticket[self] = 1
+  if (tkey != "" && !(self in isticket) && index($0, tkey) > 0 && $0 ~ tre) isticket[self] = 1
   # shortcut: a line that hits a block is still tried against its 50 patterns, and one-true-awk caches only a few compiled regexes, so thousands of changed files will be slow again; use a real multi-pattern search then.
   for (b = 1; b <= nre; b++) {
     if ($0 !~ re[b]) continue
@@ -245,15 +246,14 @@ ctx_collect() {
   done
 }
 
-# Prints "\001<prefix>/<file>" for files touched by commits in $1 whose message contains $3 (fixed string).
+# Prints "\001<prefix>/<file>" (no slash when $2 is empty) for files touched by commits in $1 whose message contains the ticket key $3 (same boundary rule as the content search). $4: optional extra git log flag.
 # Tolerates git errors (broken, empty or shallow repo) without aborting or printing to stderr.
 ctx_git_ticket_log() {
   local dir="$1" prefix="$2" key="$3" f
-  # shortcut: substring match (ABC-12 also matches ABC-123), tighten to boundary match if false positives become noisy
-  { git --no-pager -C "$dir" log -z --diff-merges=first-parent --relative --fixed-strings --grep="$key" --name-only --format= 2>/dev/null || true; } | while IFS= read -r -d '' f; do
+  { git --no-pager -C "$dir" log -z --diff-merges=first-parent --no-show-signature ${4:+"$4"} --relative -E --grep="(^|[^A-Za-z0-9])$key([^0-9]|\$)" --name-only --format= 2>/dev/null || true; } | while IFS= read -r -d '' f; do
     [ -n "$f" ] || continue
     case "$f" in *[[:cntrl:]]*) continue ;; esac
-    printf '\001%s/%s\n' "$prefix" "$f"
+    printf '\001%s%s\n' "${prefix:+$prefix/}" "$f"
   done
 }
 
@@ -268,6 +268,8 @@ ctx_ticket_hits() {
   if [ -n "$abs_dir" ]; then
     ctx_git_ticket_log "$abs_canon/$abs_sub" "$path" "$key"
   else
+    # no merges here: syncing main into the branch would mark every doc main brought
+    ctx_git_ticket_log "$root" "" "$key" --no-merges
     while [ "$walk_docs" = 1 ] && [ "$i" -lt "${#DOCS_DIR[@]}" ]; do
       ctx_docs_covered "$i" || ctx_git_ticket_log "${DOCS_CANON[$i]}" "${DOCS_DIR[$i]}" "$key"
       i=$((i + 1))
