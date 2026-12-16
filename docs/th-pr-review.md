@@ -596,7 +596,7 @@ Lista los cambios locales en `code/` (sin `--yes`) o devuelve el worktree exacta
 1. Resuelve el worktree del PR (`4`: `not a PR worktree; open it with th-wt pr <n>`).
 2. Busca el commit inicial del PR en la entrada más antigua del reflog de `refs/heads/review/pr-<n>`, exigiendo que su mensaje sea `branch: Created…`. Si no hay reflog o si `HEAD` ya no apunta a ese commit (por ejemplo, alguien hizo un commit en `code/`), sale con `4` (`HEAD moved after the PR; restore code/ by hand`), tanto en dry-run como con `--yes`, sin modificar nada.
 3. Obtiene los cambios en `code/` (`git status --porcelain`, ignorando la entrada sin seguimiento `?? .codegraph/`).
-4. Sin `--yes`: si `code/` está limpio, sale con `0` (`restored: []`); si tiene cambios, los lista en **stderr** y sale con `0` sin tocar nada.
+4. Sin `--yes`: si `code/` está limpio, sale con `0` (`to_restore: []`); si tiene cambios, los lista en **stderr** y sale con `0` sin tocar nada.
 5. Con `--yes` (funciona desde cualquier subdirectorio de `code/`):
    - Ejecuta `git -C <raíz> reset -q --hard <commit>` y `git -C <raíz> clean -fdq -e /.codegraph/`.
    - Conserva lo ignorado por git (como `node_modules`) y conserva `.codegraph/` aunque no esté en `.gitignore` (es el índice que crea `th-wt pr`).
@@ -615,10 +615,24 @@ Lista los cambios locales en `code/` (sin `--yes`) o devuelve el worktree exacta
 - Sin `--yes` con `code/` limpio (a **stderr**): `th-review: code/ is clean`.
 - Con `--yes` (a **stderr**): `th-review: restored <n> file` (o `files`).
 
-**Salida con `--json` (igual con y sin `--yes`):**
+**Salida con `--json`:**
+
+En dry-run:
 
 ```json
 {
+  "dry_run": true,
+  "to_restore": [
+    "src/auth.ts"
+  ]
+}
+```
+
+Con `--yes`:
+
+```json
+{
+  "dry_run": false,
   "restored": [
     "src/auth.ts"
   ]
@@ -627,7 +641,9 @@ Lista los cambios locales en `code/` (sin `--yes`) o devuelve el worktree exacta
 
 | Campo | Tipo | Descripción |
 |---|---|---|
-| `restored` | `string[]` | Rutas modificadas o sin seguimiento en `code/` (excluyendo `?? .codegraph/`) listadas en dry-run o restauradas con `--yes` (`[]` si `code/` estaba limpio). |
+| `dry_run` | `boolean` | `true` sin `--yes` (dry-run), `false` con `--yes`. |
+| `to_restore` | `string[]` | Solo sin `--yes`: rutas modificadas o sin seguimiento en `code/` (excluyendo `?? .codegraph/`) que restauraría (`[]` si `code/` está limpio). |
+| `restored` | `string[]` | Solo con `--yes`: rutas modificadas o sin seguimiento en `code/` (excluyendo `?? .codegraph/`) restauradas (`[]` si `code/` estaba limpio). |
 
 **Ejemplos:**
 
