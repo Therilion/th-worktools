@@ -69,6 +69,13 @@ case "${1:-}" in
     else
       report_rel=""
     fi
+    run_n=1
+    if [ -f "$TMP/stryker.count" ]; then
+      run_n=$(( $(cat "$TMP/stryker.count") + 1 ))
+    fi
+    printf '%s\n' "$run_n" > "$TMP/stryker.count"
+    printf '%s\n' "$@" > "$TMP/stryker.argv.$run_n"
+    [ -n "$wrapper" ] && [ -f "$wrapper" ] && cp "$wrapper" "$TMP/stryker.wrapper.$run_n.mjs" || true
     if [ -f "$TMP/pm.stryker.make_tmp" ]; then
       tmp_rel=""
       if [ -n "$wrapper" ] && [ -f "$wrapper" ]; then
@@ -78,6 +85,19 @@ case "${1:-}" in
       mkdir -p "$PWD/$tmp_rel/sandbox"
       : > "$PWD/$tmp_rel/sandbox/tmp.js"
     fi
+    if [ -f "$TMP/pm.stryker.hang_on" ] && [ "$(cat "$TMP/pm.stryker.hang_on")" = "$run_n" ]; then
+      if [ -f "$TMP/pm.stryker.partial_json" ] && [ -n "$report_rel" ]; then
+        case "$report_rel" in
+          /*) out_json="$report_rel" ;;
+          *) out_json="$PWD/$report_rel" ;;
+        esac
+        mkdir -p "$(dirname "$out_json")"
+        cp "$TMP/pm.stryker.partial_json" "$out_json"
+      fi
+      sleep 31 &
+      printf '%s\n' "$!" > "$TMP/stryker.child.pid"
+      wait "$!"
+    fi
     if [ -f "$TMP/pm.stryker.sleep" ]; then
       sleep "$(cat "$TMP/pm.stryker.sleep")"
     fi
@@ -86,13 +106,6 @@ case "${1:-}" in
       mkdir -p "$PWD/$(dirname "$newf")"
       : > "$PWD/$newf"
     fi
-    run_n=1
-    if [ -f "$TMP/stryker.count" ]; then
-      run_n=$(( $(cat "$TMP/stryker.count") + 1 ))
-    fi
-    printf '%s\n' "$run_n" > "$TMP/stryker.count"
-    printf '%s\n' "$@" > "$TMP/stryker.argv.$run_n"
-    [ -n "$wrapper" ] && [ -f "$wrapper" ] && cp "$wrapper" "$TMP/stryker.wrapper.$run_n.mjs" || true
     src_json="$TMP/pm.stryker.json"
     if [ -f "$TMP/pm.stryker.json.$run_n" ]; then
       src_json="$TMP/pm.stryker.json.$run_n"
@@ -186,6 +199,7 @@ reset_fakes() {
     "$TMP/pm.stryker.out" "$TMP/pm.stryker.err" "$TMP/pm.stryker.rc" "$TMP/pm.stryker.fail_on" "$TMP/pm.stryker.fail_rc" \
     "$TMP/pm.stryker.json" "$TMP/pm.stryker.json."* "$TMP/pm.stryker.skip_json" \
     "$TMP/pm.stryker.make_tmp" "$TMP/pm.stryker.sleep" "$TMP/pm.stryker.leave_file" \
+    "$TMP/pm.stryker.hang_on" "$TMP/pm.stryker.partial_json" "$TMP/stryker.child.pid" \
     "$HOME/.config/th-worktools/review.conf"
 }
 
@@ -301,9 +315,10 @@ for flag in "" "--yes"; do
     and .survived == 0
     and .no_coverage == 0
     and .timeout == 0
+    and .timed_out == false
     and .mutated == []
     and .survivors == []
-    and (keys | sort == ["killed","mutated","no_coverage","score","survived","survivors","timeout"])
+    and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
   ' >/dev/null || fail "$name ($flag --json): JSON=[$out]"
   [ ! -e "$TMP/pm.calls" ] || fail "$name ($flag --json): llamó a pm"
 done
@@ -544,11 +559,12 @@ printf '%s' "$out" | jq -e '
   and .survived == 35
   and .no_coverage == 1
   and .timeout == 1
+  and .timed_out == false
   and .mutated == ["src/a.ts"]
   and (.survivors | length == 30)
   and .survivors[0] == {file: "src/a.ts", line: 21, mutator: "ConditionalExpression", replacement: "rep_1\n  line2\tline3"}
   and .survivors[29] == {file: "src/a.ts", line: 50, mutator: "ConditionalExpression", replacement: "rep_30"}
-  and (keys | sort == ["killed","mutated","no_coverage","score","survived","survivors","timeout"])
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 case "$err" in *INST_OK*|*STRYKER_OK*) fail "$name (--json): filtró salida de log a stderr: [$err]" ;; esac
 
@@ -614,8 +630,10 @@ printf '%s' "$out" | jq -e '
   and .survived == 0
   and .no_coverage == 0
   and .timeout == 0
+  and .timed_out == false
   and .mutated == ["src/a.ts"]
   and .survivors == []
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 
 run_review "$PR_CODE" mutate --yes
@@ -1105,8 +1123,10 @@ printf '%s' "$out" | jq -e '
   and .survived == 0
   and .no_coverage == 0
   and .timeout == 0
+  and .timed_out == false
   and .mutated == []
   and .survivors == []
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 [ ! -e "$TMP/stryker.count" ] || fail "$name (--json): llamó a Stryker"
 [ ! -e "$PR_DIR/mutation.json" ] || fail "$name (--json): dejó mutation.json"
@@ -1347,5 +1367,131 @@ case "$err" in
   *) fail "$name (.json inválido): stderr=[$err]" ;;
 esac
 [ ! -e "$PR_DIR/mutation.json" ] || fail "$name (.json inválido): dejó mutation.json parcial"
+pass "$name"
+fi
+
+# 29. mutate con --timeout inválido sale con 2
+name="mutate con --timeout inválido sale con 2"
+reset_fakes
+setup_pr_worktree 29
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
+commit_pr_change "change a.ts"
+
+run_review "$PR_CODE" mutate --timeout
+[ "$rc" = 2 ] || fail "$name (sin valor): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --timeout requires a whole number of seconds (0 = no limit)"*) ;; *) fail "$name (sin valor): err=[$err]" ;; esac
+
+for bad_t in abc -1 "" 1.5 9999999; do
+  run_review "$PR_CODE" mutate --timeout "$bad_t"
+  [ "$rc" = 2 ] || fail "$name ($bad_t): exit=$rc, esperado 2: [$err]"
+  case "$err" in "th-review: --timeout requires a whole number of seconds (0 = no limit)"*) ;; *) fail "$name ($bad_t): err=[$err]" ;; esac
+done
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm"
+[ ! -e "$TMP/gh.calls" ] || fail "$name: llamó a gh"
+
+run_review "$PR_CODE" mutate --timeout 08 --json
+[ "$rc" = 0 ] || fail "$name (08): exit=$rc, esperado 0: [$err]"
+run_review "$PR_CODE" mutate --timeout 999999 --json
+[ "$rc" = 0 ] || fail "$name (999999): exit=$rc, esperado 0: [$err]"
+pass "$name"
+
+# 30. mutate con Stryker que se cuelga y --timeout 3 sale con 0, timed_out: true y sin hijos vivos
+name="mutate con Stryker que se cuelga y --timeout 3 sale con 0, timed_out: true y sin hijos vivos"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_pr_worktree 30
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
+commit_pr_change "change a.ts"
+touch "$TMP/pm.install.stryker"
+touch "$TMP/pm.stryker.make_tmp"
+printf '1\n' > "$TMP/pm.stryker.hang_on"
+printf '{partial\n' > "$TMP/pm.stryker.partial_json"
+
+run_review "$PR_CODE" mutate --yes --json --timeout 3
+[ "$rc" = 0 ] || fail "$name (--json): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .score == null
+  and .killed == 0
+  and .survived == 0
+  and .no_coverage == 0
+  and .timeout == 0
+  and .timed_out == true
+  and .mutated == []
+  and .survivors == []
+  and (has("exit") | not)
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+' >/dev/null || fail "$name (--json): JSON=[$out]"
+case "$err" in
+  *"th-review: stryker timed out after 3s; log: $PR_DIR/mutation.log"*) ;;
+  *) fail "$name (--json): faltó aviso de timeout en stderr=[$err]" ;;
+esac
+[ ! -e "$PR_DIR/mutation.json" ] || fail "$name (--json): dejó mutation.json parcial"
+[ ! -e "$PR_CODE/.stryker-tmp" ] || fail "$name (--json): dejó .stryker-tmp"
+[ -f "$TMP/stryker.child.pid" ] || fail "$name (--json): no lanzó hijo"
+child_pid="$(cat "$TMP/stryker.child.pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name (--json): quedó proceso hijo vivo ($child_pid)"
+fi
+pass "$name"
+fi
+
+# 31. mutate con dos configs: primera termina y segunda se cuelga -> resumen parcial con timed_out: true
+name="mutate con dos configs: primera termina y segunda se cuelga -> resumen parcial con timed_out: true"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_mono_worktree 31
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export const a = 2;\n' > "$PR_CODE/packages/a/src/domain/calc.ts"
+printf 'export const b = 2;\n' > "$PR_CODE/packages/b/src/application/use.ts"
+commit_pr_change "change both packages"
+touch "$TMP/pm.install.stryker"
+jq -n '{
+  files: {
+    "packages/a/src/domain/calc.ts": {
+      mutants: [
+        {mutatorName: "ArithmeticOperator", replacement: "-", location: {start: {line: 1}}, status: "Killed"},
+        {mutatorName: "BlockStatement", replacement: "{}", location: {start: {line: 1}}, status: "Survived"}
+      ]
+    }
+  }
+}' > "$TMP/pm.stryker.json.1"
+printf '2\n' > "$TMP/pm.stryker.hang_on"
+printf '{partial\n' > "$TMP/pm.stryker.partial_json"
+
+run_review "$PR_CODE" mutate --yes --json --timeout 3
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+[ "$(cat "$TMP/stryker.count")" = 2 ] || fail "$name: stryker.count=[$(cat "$TMP/stryker.count" 2>/dev/null || true)]"
+printf '%s' "$out" | jq -e '
+  .score == 50
+  and .killed == 1
+  and .survived == 1
+  and .no_coverage == 0
+  and .timeout == 0
+  and .timed_out == true
+  and .mutated == ["packages/a/src/domain/calc.ts"]
+  and (.survivors | length == 1)
+  and .survivors[0].file == "packages/a/src/domain/calc.ts"
+  and (has("exit") | not)
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+' >/dev/null || fail "$name: JSON=[$out]"
+case "$err" in
+  *"th-review: stryker timed out after 3s; log: $PR_DIR/mutation.log"*) ;;
+  *) fail "$name: faltó aviso de timeout en stderr=[$err]" ;;
+esac
+[ -f "$PR_DIR/mutation.json" ] || fail "$name: falta mutation.json parcial"
+jq -e '(.files | keys) == ["packages/a/src/domain/calc.ts"]' "$PR_DIR/mutation.json" >/dev/null || fail "$name: mutation.json=[$(cat "$PR_DIR/mutation.json")]"
+[ -f "$TMP/stryker.child.pid" ] || fail "$name: no lanzó hijo en run 2"
+child_pid="$(cat "$TMP/stryker.child.pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: quedó proceso hijo vivo ($child_pid)"
+fi
 pass "$name"
 fi

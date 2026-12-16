@@ -53,8 +53,8 @@ Sintaxis exacta según `th-review --help`:
 Usage: th-review start [--base <branch>] [--json]
        th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
-       th-review test [--base <branch>] [--script <name>] [--yes] [--json]
-       th-review mutate [--base <branch>] [--yes] [--json]
+       th-review test [--base <branch>] [--script <name>] [--timeout <s>] [--yes] [--json]
+       th-review mutate [--base <branch>] [--timeout <s>] [--yes] [--json]
        th-review restore [--yes] [--json]
        th-review [start|draft|publish|test|mutate|restore] -h | --help
 ```
@@ -305,10 +305,10 @@ th-review publish --pending --yes
 ### `test`
 
 ```text
-th-review test [--base <rama>] [--script <nombre>] [--yes] [--json]
+th-review test [--base <rama>] [--script <nombre>] [--timeout <s>] [--yes] [--json]
 ```
 
-Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` (o en `../tests.mutant.log` si `code/` tiene cambios) y devuelve un resumen corto (`exit`, `seconds`, `log`, `mutated`, `failures`). En un monorepo Nx (`nx.json` en la raíz), sin `--script`, ejecuta `nx affected -t test` contra la base del PR (aunque exista un script `test` raíz); con `--script <nombre>` ejecuta un script concreto de `package.json`. Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
+Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` (o en `../tests.mutant.log` si `code/` tiene cambios) y devuelve un resumen corto (`exit`, `seconds`, `log`, `mutated`, `timed_out`, `failures`). En un monorepo Nx (`nx.json` en la raíz), sin `--script`, ejecuta `nx affected -t test` contra la base del PR (aunque exista un script `test` raíz); con `--script <nombre>` ejecuta un script concreto de `package.json`. Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
 
 **Flags:**
 
@@ -316,12 +316,13 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
 |---|---|
 | `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`) para `nx affected`. Si se pasa, se valida siempre (incluso con `--script`). Si se omite, resuelve `refs/remotes/origin/HEAD` cuando Nx la necesita. |
 | `--script <nombre>` | Ejecuta `<gestor> run <nombre>` en lugar de `nx affected` o `test`. Requiere valor y no puede empezar por `-` (`2`: `invalid script name: <v>`). |
+| `--timeout <s>` | Plazo total en segundos (entero ≥ 0 de hasta 6 dígitos) para instalación + ejecución de tests (por defecto `540`; `0` = sin límite). |
 | `--yes` | Instala las dependencias y ejecuta el comando de test elegido. Sin `--yes`, hace dry-run, muestra los comandos y sale con `0` sin crear el archivo de log. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Comprobaciones y efectos (en orden):**
 
-1. Valida argumentos (`--base`, `--script`, `--yes`, `--json`; valor faltante o vacío → `2` `--script requires a script name` / `--base requires a branch name`; `--script` empezando por `-` → `2` `invalid script name: <v>`) y comprueba `gh` en `PATH` (`3`: `missing dependency: gh`).
+1. Valida argumentos (`--base`, `--script`, `--timeout`, `--yes`, `--json`; valor faltante o vacío → `2` `--script requires a script name` / `--base requires a branch name`; `--script` empezando por `-` → `2` `invalid script name: <v>`; `--timeout` sin valor, vacío, no entero ≥ 0 o de más de 6 dígitos → `2` `--timeout requires a whole number of seconds (0 = no limit)`) y comprueba `gh` en `PATH` (`3`: `missing dependency: gh`).
 2. Resuelve el worktree del PR (`4`: `not a PR worktree; open it with th-wt pr <n>`).
 3. Consulta el PR con `gh pr view <n> --repo <owner/repo> --json isCrossRepository` (también en dry-run). Si `gh` falla o devuelve una salida inesperada sale con `4`; si `isCrossRepository` es `true`, sale con `4` (`refusing to run code from a fork`) sin leer `review.conf`, instalar ni ejecutar nada.
 4. Lee `~/.config/th-worktools/review.conf` (o `$XDG_CONFIG_HOME/th-worktools/review.conf`), si existe, y busca un `deps-prefix` para el propietario del repo (ver abajo). Si el archivo es inválido o ilegible sale con `4`.
@@ -334,11 +335,11 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
 6. Comprueba que el gestor (`pnpm` o `npm`) esté en `PATH` (`3`: `missing dependency: <pm>`) y, si aplica `deps-prefix`, que sea un ejecutable real en `PATH` resuelto con `type -P` (`3`: `deps-prefix <p> is not an executable in PATH (shell functions and aliases do not count)`).
 7. Detecta si `code/` tiene cambios (ignorando `?? .codegraph/`): fija `mutated` (`true` o `false`) y el log (`../tests.mutant.log` si `mutated: true`, `../tests.log` si `mutated: false`).
 8. Sin `--yes` (dry-run): muestra los comandos previstos (instalación con su prefijo si aplica, comando de test —incluyendo `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json` y siempre sin `deps-prefix`— y ruta del log, junto con `mutated` en `--json`), no crea el archivo de log ni ejecuta código del PR, y sale con `0`.
-9. Con `--yes`: primero comprueba que el archivo de log (`../tests.log` o `../tests.mutant.log`) sea escribible; si no, sale con `1` (`cannot write <log>`) sin instalar nada. Luego ejecuta desde la raíz del worktree con `</dev/null`, sobrescribiendo el log y enviando stdout+stderr de la instalación y de los tests solo a ese archivo (nada de su salida aparece en la terminal; solo mensajes de progreso en **stderr**):
-   - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`, y **sin** `NX_NO_CLOUD`/`NX_DAEMON`). Si la instalación falla, no se ejecutan los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
+9. Con `--yes`: primero comprueba que el archivo de log (`../tests.log` o `../tests.mutant.log`) sea escribible; si no, sale con `1` (`cannot write <log>`) sin instalar nada. Fija un plazo único de `--timeout` segundos (por defecto `540`; con `0`, sin límite) compartido entre la instalación y la ejecución de los tests. Luego ejecuta desde la raíz del worktree con `</dev/null`, sobrescribiendo el log y enviando stdout+stderr de la instalación y de los tests solo a ese archivo (nada de su salida aparece en la terminal; solo mensajes de progreso en **stderr**):
+   - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`, y **sin** `NX_NO_CLOUD`/`NX_DAEMON`). Si vence el plazo durante la instalación, envía `TERM` al grupo de procesos (y `KILL` al grupo tras 2 s si sigue vivo), no ejecuta los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install timed out after <s>s; see <log>`). Si la instalación falla por otro motivo, tampoco ejecuta los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
    - Si se eligió `nx affected` y tras instalar `node_modules/.bin/nx` no es ejecutable, no se ejecutan los tests y sale con `4` (`nx is not installed in this repo (node_modules/.bin/nx)`), evitando que `pnpm exec nx` caiga a un `nx` global fuera del lockfile.
-   - Luego ejecuta el comando de test elegido (siempre **sin** `deps-prefix`, y con `NX_NO_CLOUD=true` y `NX_DAEMON=false` únicamente en este paso siempre que exista `nx.json`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`).
-   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación), sin códigos ANSI de color ni líneas vacías (el archivo de log queda intacto): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0`, añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen no es un error del script: sale con `0` y lo refleja en `exit`.
+   - Luego ejecuta el comando de test elegido bajo el tiempo restante del plazo (siempre **sin** `deps-prefix`, y con `NX_NO_CLOUD=true` y `NX_DAEMON=false` únicamente en este paso siempre que exista `nx.json`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`). Si el plazo vence durante los tests (o ya venció al acabar la instalación), envía `TERM` al grupo de procesos y, si sigue vivo a los 2 s, `KILL` al grupo (sin dejar procesos hijos vivos), fija `exit: 124` y `timed_out: true`; en caso contrario fija `timed_out: false`.
+   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación; si venció el plazo, con lo que haya quedado en el log), sin códigos ANSI de color ni líneas vacías (el archivo de log queda intacto): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0` (incluido `124`), añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen o agoten el plazo no es un error del script: sale con `0` y lo refleja en `exit` y `timed_out`.
    - Si `code/` estaba limpio antes de ejecutarse (`mutated: false`) y queda con cambios después (p. ej. un directorio `coverage/` generado por los tests y no ignorado por git), avisa por **stderr** con sus nombres (`th-review: warning: install or test left new files in code/: <rutas>`). En ese caso, la siguiente ejecución de `test` verá esos archivos y saldrá con `mutated: true` (`tests.mutant.log`), `draft` (como `publish` y `mutate`) pedirá `th-review restore`, y `th-review restore --yes` los borrará si no están ignorados por git.
 
 **Salida sin `--json`:**
@@ -352,7 +353,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
     log:     /ruta/a/pr-reviews/pr-142/tests.log
   ```
 
-- Con `--yes` (a **stderr**): `th-review: tests exited <n> in <s>s; log: <ruta>`, seguido de las líneas de `failures` sangradas.
+- Con `--yes` (a **stderr**): `th-review: tests exited <n> in <s>s; log: <ruta>` (o `th-review: tests timed out after <s>s; log: <ruta>` si vence el plazo durante los tests), seguido de las líneas de `failures` sangradas.
 
 **Salida con `--json`:**
 
@@ -376,6 +377,7 @@ Con `--yes`:
   "seconds": 4,
   "log": "/ruta/a/pr-reviews/pr-142/tests.log",
   "mutated": false,
+  "timed_out": false,
   "failures": [
     "FAIL src/auth.test.ts",
     "Error: expected 401, received 200"
@@ -390,8 +392,9 @@ Con `--yes`:
 | `test` | `string` | Solo en dry-run: comando completo de tests (p. ej. `pnpm test`, `pnpm run <nombre>` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=<sha> --head=HEAD`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
 | `log` | `string` | Ruta de `../tests.log` (con `mutated: false`) o `../tests.mutant.log` (con `mutated: true`), en dry-run y con `--yes`. |
 | `mutated` | `boolean` | `true` si `code/` tenía cambios locales al lanzar `test` (ignorando `?? .codegraph/`); `false` si estaba limpio (en dry-run y con `--yes`). |
-| `exit` | `number` | Solo con `--yes`: código de salida del comando de tests. |
+| `exit` | `number` | Solo con `--yes`: código de salida del comando de tests (`124` si venció el plazo de `--timeout`). |
 | `seconds` | `number` | Solo con `--yes`: duración entera en segundos de la ejecución de los tests (sin la instalación). |
+| `timed_out` | `boolean` | Solo con `--yes`: `true` si venció el plazo de `--timeout` durante los tests (con `exit: 124`); `false` en caso contrario. |
 | `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
 
 #### Configuración: `review.conf`
@@ -433,7 +436,7 @@ th-review test --base main --script test:cli --yes --json
 ### `mutate`
 
 ```text
-th-review mutate [--base <rama>] [--yes] [--json]
+th-review mutate [--base <rama>] [--timeout <s>] [--yes] [--json]
 ```
 
 Instala las dependencias y ejecuta StrykerJS (el del propio repo, nunca uno descargado) limitado a los rangos de líneas cambiadas del diff de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../mutation.log` y el informe JSON combinado en `../mutation.json`, y devuelve el score y hasta 30 mutantes supervivientes. Comprueba `@stryker-mutator/core` en el `package.json` raíz y busca la configuración de Stryker por archivo subiendo desde su directorio hasta la raíz (soportando configuraciones por proyecto en monorepos, con una ejecución por configuración desde la raíz). Rechaza PRs de forks, repos con cambios pendientes en `code/` y repos sin Stryker configurado; no instala ni ejecuta código sin `--yes`.
@@ -443,12 +446,13 @@ Instala las dependencias y ejecuta StrykerJS (el del propio repo, nunca uno desc
 | Flag | Efecto |
 |---|---|
 | `--base <rama>` | Rama base del PR (`refs/remotes/origin/<rama>`, ya traída por `th-wt pr`). Si se omite, usa la rama por defecto local (`refs/remotes/origin/HEAD`). |
+| `--timeout <s>` | Plazo total en segundos (entero ≥ 0 de hasta 6 dígitos) para instalación + todas las ejecuciones de Stryker (por defecto `540`; `0` = sin límite). |
 | `--yes` | Instala dependencias, filtra por `mutate` con `node`, genera el envoltorio `../stryker.config.mjs` por configuración y ejecuta Stryker. Sin `--yes`, hace dry-run, muestra los comandos con los archivos candidatos sin filtrar y sale con `0` sin crear `mutation.log`, `mutation.json` ni `stryker.config.mjs`. |
 | `--json` | Escribe un único objeto JSON en **stdout**. |
 
 **Comprobaciones y efectos (en orden):**
 
-1. Valida argumentos (`--base`, `--yes`, `--json`; valor faltante o vacío → `2` `--base requires a branch name`).
+1. Valida argumentos (`--base`, `--timeout`, `--yes`, `--json`; valor faltante o vacío → `2` `--base requires a branch name`; `--timeout` sin valor, vacío, no entero ≥ 0 o de más de 6 dígitos → `2` `--timeout requires a whole number of seconds (0 = no limit)`).
 2. Comprueba `gh` en `PATH` (`3`: `missing dependency: gh`).
 3. Resuelve el worktree del PR (`4`: `not a PR worktree; open it with th-wt pr <n>`).
 4. Comprueba que `code/` esté limpio (ignorando `?? .codegraph/`): si hay cambios, sale con `4` (`code/ has uncommitted changes; run th-review restore to list them (--yes undoes them)`).
@@ -465,13 +469,13 @@ Instala las dependencias y ejecuta StrykerJS (el del propio repo, nunca uno desc
 - Extrae los hunks del lado nuevo con `count > 0` de `git diff -U0 merge-base(origin/<base>, HEAD)..HEAD` para archivos `.js`, `.ts`, `.jsx`, `.tsx`, `.mjs` y `.cjs`.
 - Excluye archivos `.d.ts` y archivos de test: los cuyo nombre base contiene `.test.` o `.spec.`, o que tienen un componente de ruta `__tests__` o `__mocks__` (las carpetas llamadas `test/` no se excluyen).
 - Las rutas que contienen `,`, `:`, `[`, `]`, `*`, `?`, `{`, `}`, `!`, `(` o `)` se saltan con aviso por **stderr** (`th-review: warning: skipping path with unsupported characters for --mutate: <ruta>`): Stryker 10 no admite un rango junto a un glob y no desescapa `\`. **Limitación:** rutas de Next.js como `app/[id]/page.tsx` o `app/(auth)/…` no se mutan.
-- Si no queda ninguna línea que mutar: no busca configuraciones, no instala dependencias ni llama a Stryker (tampoco con `--yes`), y sale con `0` emitiendo `th-review: no JS/TS lines to mutate` en texto o `{ "score": null, "killed": 0, "survived": 0, "no_coverage": 0, "timeout": 0, "mutated": [], "survivors": [] }` en `--json` (tanto en dry-run como con `--yes`).
+- Si no queda ninguna línea que mutar: no busca configuraciones, no instala dependencias ni llama a Stryker (tampoco con `--yes`), y sale con `0` emitiendo `th-review: no JS/TS lines to mutate` en texto o `{ "score": null, "killed": 0, "survived": 0, "no_coverage": 0, "timeout": 0, "timed_out": false, "mutated": [], "survivors": [] }` en `--json` (tanto en dry-run como con `--yes`).
 - **Detección por archivo:** para cada archivo mutable con rangos, busca el archivo de configuración de Stryker más cercano subiendo desde el directorio del archivo hasta la raíz del worktree (incluida), probando en cada nivel `stryker.conf.*` y `stryker.config.*` (con o sin `.` delante) con extensión `json`, `js`, `mjs` o `cjs` (mismo orden).
   - Si había rangos pero ningún archivo encontró configuración: sale con `4` (`stryker is not configured in this repo`).
   - Si al menos un archivo encontró configuración, los archivos sin configuración se saltan con aviso por **stderr** (`th-review: warning: no stryker config for <archivo>; skipped`).
   - **Limitación:** configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`) no se detectan.
 - **Agrupación por configuración (una ejecución por config):** agrupa los archivos y sus rangos por archivo de configuración, en orden estable (por ruta de configuración con `LC_ALL=C sort -u`). Cada configuración tiene su propio `--mutate` con los rangos de sus archivos separados por comas (p. ej. `packages/<x>/src/a.ts:10-24,packages/<x>/src/b.ts:5-5`) y se ejecuta siempre desde la raíz del worktree (`code/`). El caso de una configuración en la raíz funciona igual (un solo grupo).
-- **Filtro por el `mutate` de la config (solo con `--yes`):** el dry-run **no ejecuta código del PR** (no importa ni lee la configuración del repo, ni exige `node`), por lo que muestra todos los archivos candidatos sin filtrar. Con `--yes`, antes de cada ejecución de Stryker, `node` importa la configuración (o la lee con `readFileSync` si es `.json`) y evalúa los patrones de su `mutate` en orden, como Stryker (cada patrón positivo incluye los archivos que casan y cada `!` los excluye, de modo que un patrón positivo posterior re-incluye lo excluido por un `!` anterior), usando `path.matchesGlob` de `node:path` con rutas relativas a la raíz (quitando un `./` inicial de los patrones). Si la configuración no define `mutate` (o no es un array de strings), no se filtra; si falla al leerse o importarse, sale con `1` (`failed to read stryker config: <config>`). Los archivos descartados emiten aviso por **stderr** (`th-review: warning: outside the mutate patterns of <config>: <a>, <b>`, con `<config>` relativa a `code/`). Si una configuración queda sin archivos tras el filtro, no se ejecuta; si no queda ninguna configuración con archivos, no se llama a Stryker y sale con `0` emitiendo el resumen vacío (`mutated: []`, `score: null` y contadores a `0`; en texto, `th-review: mutation score n/a (killed 0, survived 0, no coverage 0, timeout 0); log: <ruta>`).
+- **Filtro por el `mutate` de la config (solo con `--yes`):** el dry-run **no ejecuta código del PR** (no importa ni lee la configuración del repo, ni exige `node`), por lo que muestra todos los archivos candidatos sin filtrar. Con `--yes`, antes de cada ejecución de Stryker, `node` importa la configuración (o la lee con `readFileSync` si es `.json`) y evalúa los patrones de su `mutate` en orden, como Stryker (cada patrón positivo incluye los archivos que casan y cada `!` los excluye, de modo que un patrón positivo posterior re-incluye lo excluido por un `!` anterior), usando `path.matchesGlob` de `node:path` con rutas relativas a la raíz (quitando un `./` inicial de los patrones). Si la configuración no define `mutate` (o no es un array de strings), no se filtra; si falla al leerse o importarse, sale con `1` (`failed to read stryker config: <config>`). Los archivos descartados emiten aviso por **stderr** (`th-review: warning: outside the mutate patterns of <config>: <a>, <b>`, con `<config>` relativa a `code/`). Si una configuración queda sin archivos tras el filtro, no se ejecuta; si no queda ninguna configuración con archivos, no se llama a Stryker y sale con `0` emitiendo el resumen vacío (`mutated: []`, `score: null`, contadores a `0` y `timed_out: false`; en texto, `th-review: mutation score n/a (killed 0, survived 0, no coverage 0, timeout 0); log: <ruta>`).
 - **Envoltorio `../stryker.config.mjs`:** como `jsonReporter.fileName` no tiene flag de CLI, antes de cada ejecución de Stryker `mutate --yes` genera (reescribe) `pr-reviews/pr-<n>/stryker.config.mjs`, que importa la configuración del grupo por URL `file://` absoluta (o la lee con `readFileSync` + `JSON.parse` si es `.json`) y sobrescribe:
   - `jsonReporter.fileName`: `../mutation.json` (relativa a `code/`; tras cada ejecución con éxito se guarda una copia temporal antes de combinarlas al final),
   - `incremental: false` y `inPlace: false` (para no escribir archivos incrementales ni mutar fuentes en su sitio),
@@ -481,18 +485,19 @@ Instala las dependencias y ejecuta StrykerJS (el del propio repo, nunca uno desc
 **Ejecución con `--yes`:**
 
 1. Comprueba `node` en `PATH` (`3`: `missing dependency: node`) y que soporte `path.matchesGlob` (`>= 22.5`, o `>= 20.17` en la línea 20; si no, `3`: `node >= 22.5 is required (path.matchesGlob)`).
-2. Borra cualquier `../mutation.json` anterior antes de instalar y comprueba que `../mutation.log` sea escribible (`1`: `cannot write <log>`).
-3. Instala las dependencias igual que `test` (`deps-prefix` solo en la instalación, nunca `NX_NO_CLOUD`/`NX_DAEMON`, salida completa en `../mutation.log`; si falla, últimas 20 líneas a **stderr** y sale con `1` `<pm> install failed (exit <n>); see <log>`).
+2. Borra cualquier `../mutation.json` anterior antes de instalar, comprueba que `../mutation.log` sea escribible (`1`: `cannot write <log>`) y fija un plazo único de `--timeout` segundos (por defecto `540`; con `0`, sin límite) compartido entre la instalación y todas las ejecuciones de Stryker.
+3. Instala las dependencias igual que `test` (`deps-prefix` solo en la instalación, nunca `NX_NO_CLOUD`/`NX_DAEMON`, salida completa en `../mutation.log`). Si vence el plazo durante la instalación, envía `TERM` al grupo de procesos (y `KILL` al grupo tras 2 s si sigue vivo), imprime las últimas 20 líneas de `../mutation.log` a **stderr** y sale con `1` (`<pm> install timed out after <s>s; see <log>`) sin ejecutar Stryker; si falla por otro motivo, imprime las últimas 20 líneas a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
 4. Comprueba que `node_modules/.bin/stryker` sea ejecutable en `code/` (`4`: `stryker is not installed in this repo (node_modules/.bin/stryker)`).
 5. Para cada configuración en orden estable, aplica el filtro `mutate` con `node`:
    - Si no quedan archivos tras el filtro en esa configuración, se omite sin llamar a Stryker.
-   - Si ninguna configuración conserva archivos tras el filtro, no llama a Stryker, comprueba si la instalación dejó archivos nuevos en `code/` (`th-review: warning: install or stryker left new files in code/: <rutas>`) y sale con `0` (`mutated: []`, `score: null` y contadores a `0`).
-   - En otro caso, borra `../mutation.json`, reescribe `../stryker.config.mjs` para esa configuración y ejecuta desde `code/` (con `</dev/null`, añadiendo stdout+stderr a `../mutation.log`; con `NX_NO_CLOUD=true NX_DAEMON=false` si existe `nx.json`, y un `trap` en `EXIT`, `INT`, `TERM` que borra `code/.stryker-tmp` y el directorio temporal de informes):
+   - Si ninguna configuración conserva archivos tras el filtro, no llama a Stryker, comprueba si la instalación dejó archivos nuevos en `code/` (`th-review: warning: install or stryker left new files in code/: <rutas>`) y sale con `0` (`mutated: []`, `score: null`, contadores a `0` y `timed_out: false`).
+   - En otro caso, borra `../mutation.json`, reescribe `../stryker.config.mjs` para esa configuración y ejecuta desde `code/` bajo el tiempo restante del plazo (con `</dev/null`, añadiendo stdout+stderr a `../mutation.log`; con `NX_NO_CLOUD=true NX_DAEMON=false` si existe `nx.json`, y un `trap` en `EXIT`, `INT`, `TERM` que borra `code/.stryker-tmp` y el directorio temporal de informes):
      - Con `pnpm`: `pnpm exec stryker run <envoltorio> --reporters json --mutate <rangos> --fileLogLevel off --cleanTempDir always --allowEmpty`
      - Con `npm`: `npm exec --no -- stryker run <envoltorio> --reporters json --mutate <rangos> --fileLogLevel off --cleanTempDir always --allowEmpty`
-   - Si alguna ejecución de Stryker sale con código distinto de `0` o no genera `../mutation.json`: imprime las últimas 20 líneas de `../mutation.log` a **stderr** y sale con `1` (`stryker failed (exit <n>); see <log>`), sin ejecutar las configuraciones restantes.
-   - Si tiene éxito, copia `../mutation.json` a un archivo temporal para combinarlo al final.
-6. Combina los informes temporales en `../mutation.json` (conservando la cabecera del primero y uniendo `.files` y `.testFiles` de todos) y genera el resumen sumado: quita el prefijo `code/` de las claves absolutas de `.files` en los supervivientes, devuelve en `mutated` los archivos pasados a Stryker tras el filtro, suma `killed`, `survived`, `no_coverage` y `timeout` de todas las ejecuciones, calcula `score = (Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage) × 100` redondeado a 2 decimales sobre los totales (`null` si el divisor es `0`), recoge hasta 30 mutantes con estado `Survived` en total en `survivors`, y comprueba si `code/` quedó con cambios (ignorando `?? .codegraph/`); si los hay, emite aviso por **stderr** con sus nombres (`th-review: warning: install or stryker left new files in code/: <rutas>`) manteniendo salida `0`.
+   - Si vence el plazo durante la ejecución (o ya venció antes de lanzarla): envía `TERM` al grupo de procesos (y `KILL` al grupo tras 2 s si sigue vivo), borra el `../mutation.json` parcial, avisa por **stderr** `th-review: stryker timed out after <s>s; log: <log>`, deja de lanzar las configuraciones restantes y continúa al paso 6 con los informes de las configuraciones ya completadas (con `timed_out: true`).
+   - Si alguna ejecución de Stryker falla sin haber vencido el plazo (código distinto de `0` o no genera `../mutation.json`): imprime las últimas 20 líneas de `../mutation.log` a **stderr** y sale con `1` (`stryker failed (exit <n>); see <log>`), sin ejecutar las configuraciones restantes.
+   - Si tiene éxito, copia `../mutation.json` a un archivo temporal para combinarlo al final y añade sus archivos a `mutated`.
+6. Combina los informes temporales de las ejecuciones completadas en `../mutation.json` (conservando la cabecera del primero y uniendo `.files` y `.testFiles` de todos) y genera el resumen sumado (si venció el plazo sin ninguna configuración terminada, devuelve el resumen vacío con `score: null`, contadores a `0`, `mutated: []`, `survivors: []` y `timed_out: true`, sin clave `exit`): quita el prefijo `code/` de las claves absolutas de `.files` en los supervivientes, devuelve en `mutated` los archivos de las ejecuciones completadas tras el filtro, suma `killed`, `survived`, `no_coverage` y `timeout` de todas las ejecuciones completadas, calcula `score = (Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage) × 100` redondeado a 2 decimales sobre los totales (`null` si el divisor es `0`), recoge hasta 30 mutantes con estado `Survived` en total en `survivors`, y comprueba si `code/` quedó con cambios (ignorando `?? .codegraph/`); si los hay, emite aviso por **stderr** con sus nombres (`th-review: warning: install or stryker left new files in code/: <rutas>`) manteniendo salida `0`.
 
 **Salida sin `--json`:**
 
@@ -506,7 +511,7 @@ Instala las dependencias y ejecuta StrykerJS (el del propio repo, nunca uno desc
     log:     /ruta/a/pr-reviews/pr-142/mutation.log
   ```
 
-- Con `--yes` (a **stderr**): `th-review: mutation score <s>% (killed <k>, survived <s>, no coverage <n>, timeout <t>); log: <ruta>` (o `n/a` cuando `score` es `null`), seguido de los supervivientes sangrados (`  <file>:<line> <mutator> -> <replacement>`).
+- Con `--yes` (a **stderr**): si venció el plazo durante Stryker, emite primero `th-review: stryker timed out after <s>s; log: <ruta>`; en todos los casos imprime `th-review: mutation score <s>% (killed <k>, survived <s>, no coverage <n>, timeout <t>); log: <ruta>` (o `n/a` cuando `score` es `null`), seguido de los supervivientes sangrados (`  <file>:<line> <mutator> -> <replacement>`).
 
 **Salida con `--json`:**
 
@@ -537,6 +542,7 @@ Con `--yes`:
   "survived": 1,
   "no_coverage": 0,
   "timeout": 0,
+  "timed_out": false,
   "mutated": [
     "packages/orders/src/order.ts",
     "packages/billing/src/invoice.ts"
@@ -563,7 +569,8 @@ Con `--yes`:
 | `survived` | `number` | Solo con `--yes`: mutantes con estado `Survived` sumados entre todas las ejecuciones. |
 | `no_coverage` | `number` | Solo con `--yes`: mutantes con estado `NoCoverage` sumados entre todas las ejecuciones. |
 | `timeout` | `number` | Solo con `--yes`: mutantes con estado `Timeout` sumados entre todas las ejecuciones. |
-| `mutated` | `string[]` | En dry-run, archivos candidatos con configuración (sin filtrar por `mutate`); con `--yes`, archivos pasados a Stryker tras el filtro (`[]` si no hubo líneas o archivos que mutar). |
+| `timed_out` | `boolean` | En todos los resúmenes (`--yes` y el de «sin líneas JS/TS»): `true` si venció el plazo de `--timeout` durante Stryker (resumen parcial de las configuraciones completadas, o vacío si no terminó ninguna; sin clave `exit`); `false` en caso contrario. |
+| `mutated` | `string[]` | En dry-run, archivos candidatos con configuración (sin filtrar por `mutate`); con `--yes`, archivos de las ejecuciones completadas de Stryker tras el filtro (`[]` si no hubo líneas, archivos o configuraciones completadas). |
 | `survivors` | `object[]` | Solo con `--yes`: hasta 30 mutantes en total con estado `Survived` (`file`, `line`, `mutator`, `replacement`). |
 
 **Ejemplos:**
@@ -728,7 +735,7 @@ Todos los errores y avisos se escriben en **stderr** con el prefijo `th-review: 
 | Código | Significado | Causas típicas |
 |---|---|---|
 | `0` | OK | `-h` / `--help`, `start` completado (creación, rotación o sin cambios), `draft` completado (también con avisos de longitud), `publish` completado (con o sin `--yes`), `test` completado (dry-run o `--yes`, incluso si los tests fallan), `mutate` completado (dry-run, sin líneas que mutar o `--yes`), o `restore` completado (con o sin `--yes`, o con `code/` limpio). |
-| `1` | Error | Error interno, fallo inesperado de escritura/sistema/git, `tests.log`/`tests.mutant.log`/`mutation.log` no escribible (`cannot write <log>`), fallo al instalar dependencias en `test --yes`/`mutate --yes`, fallo al leer una configuración de Stryker en `mutate --yes` (`failed to read stryker config: <config>`), fallo de Stryker / `mutation.json` ausente o error al combinar/leer informes en `mutate --yes` (`stryker failed (exit <n>); see <log>`), o cambios residuales tras `restore --yes` (`code/ still has changes after restore: <rutas>; remove them by hand`). |
-| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--base`/`--script` sin valor o vacío (`--base requires a branch name` / `--script requires a script name`) o `--script` que empieza por `-` (`invalid script name: <v>`). |
+| `1` | Error | Error interno, fallo inesperado de escritura/sistema/git, `tests.log`/`tests.mutant.log`/`mutation.log` no escribible (`cannot write <log>`), fallo o plazo agotado al instalar dependencias en `test --yes`/`mutate --yes` (`<pm> install timed out after <s>s; see <log>`), fallo al leer una configuración de Stryker en `mutate --yes` (`failed to read stryker config: <config>`), fallo de Stryker / `mutation.json` ausente o error al combinar/leer informes en `mutate --yes` (`stryker failed (exit <n>); see <log>`), o cambios residuales tras `restore --yes` (`code/ still has changes after restore: <rutas>; remove them by hand`). |
+| `2` | Uso incorrecto | Sin subcomando, subcomando desconocido, flag desconocido, `--base`/`--script`/`--timeout` sin valor o vacío (`--base requires a branch name` / `--script requires a script name` / `--timeout requires a whole number of seconds (0 = no limit)`), `--script` que empieza por `-` (`invalid script name: <v>`), o `--timeout` no entero ≥ 0 o de más de 6 dígitos. |
 | `3` | Dependencia faltante | Falta `git` o `jq` en `PATH`, `gh` en `publish`/`test`/`mutate`, el gestor de paquetes (`pnpm`/`npm`) o ejecutable `deps-prefix` en `test`/`mutate`, `node` en `mutate --yes`, o `node` sin `path.matchesGlob` (`node >= 22.5 is required (path.matchesGlob)`). |
 | `4` | Precondición no cumplida | Fuera de un worktree de PR, `code/` con cambios en `draft`/`publish`/`mutate` (`code/ has uncommitted changes; run th-review restore to list them (--yes undoes them)`), `HEAD` movido o sin reflog en `restore` (`HEAD moved after the PR; restore code/ by hand`), falta `origin/HEAD` o `--base` local en `start`/`draft`/`test`/`mutate`, `comments.md`, `state.json` o `review.conf` inválidos, colisión en `start` con `report.v<K>.md` o `comments.v<K>.md` ya existente, línea o rango fuera del diff, falta `comments.draft.md` en `publish` (o `head_sha` a `null`), review ya publicada o pendiente, PR de un fork, sin lockfile soportado, sin script `test` (o `<nombre>` con `--script`) en `package.json`, `node_modules/.bin/nx` ausente tras instalar con `nx affected`, Stryker no configurado en el `package.json` raíz o sin configuración para ningún archivo del diff (`stryker is not configured in this repo`), `node_modules/.bin/stryker` ausente tras instalar (`stryker is not installed in this repo (node_modules/.bin/stryker)`), fallo de `gh` o rechazo de la API de GitHub (p. ej. `422`). |

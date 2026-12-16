@@ -28,7 +28,7 @@ has_pkg_script() {
 }
 
 review_test() {
-  local base_arg="" script_arg="" yes=0 json=0
+  local base_arg="" script_arg="" yes=0 json=0 timeout_s=540
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)
@@ -40,6 +40,13 @@ review_test() {
         { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--script requires a script name"
         case "$2" in -*) bad_usage "invalid script name: $2" ;; esac
         script_arg="$2"
+        shift 2 ;;
+      --timeout)
+        [ $# -ge 2 ] || bad_usage "--timeout requires a whole number of seconds (0 = no limit)"
+        case "$2" in
+          ''|*[!0-9]*|???????*) bad_usage "--timeout requires a whole number of seconds (0 = no limit)" ;;
+        esac
+        timeout_s=$((10#$2))
         shift 2 ;;
       --yes) yes=1; shift ;;
       --json) json=1; shift ;;
@@ -124,7 +131,13 @@ review_test() {
     return 0
   fi
 
-  local install_bytes=0 test_start test_rc=0 seconds
+  local install_bytes=0 test_start test_rc=0 seconds run_timed_out=0 timed_out=false
+  # shellcheck disable=SC2034 # read by run_with_deadline
+  local run_deadline=0
+  if [ "$timeout_s" != 0 ]; then
+    # shellcheck disable=SC2034 # read by run_with_deadline
+    run_deadline=$((SECONDS + timeout_s))
+  fi
   install_deps "$log_file"
 
   if [ "$need_nx_bin" = 1 ]; then
@@ -134,21 +147,28 @@ review_test() {
   echo "th-review: running tests ($test_cmd)" >&2
   test_start="$SECONDS"
   if [ ${#test_env[@]} -gt 0 ]; then
-    (cd "$pr_code_dir" && env "${test_env[@]}" "${test_args[@]}" >> "$log_file" 2>&1 </dev/null) || test_rc=$?
+    run_with_deadline "$log_file" env "${test_env[@]}" "${test_args[@]}" || test_rc=$?
   else
-    (cd "$pr_code_dir" && "${test_args[@]}" >> "$log_file" 2>&1 </dev/null) || test_rc=$?
+    run_with_deadline "$log_file" "${test_args[@]}" || test_rc=$?
   fi
   seconds=$((SECONDS - test_start))
+  if [ "$run_timed_out" = 1 ]; then
+    timed_out=true
+  fi
 
   if [ "$was_clean" = 1 ]; then
     warn_new_files "install or test"
   fi
 
   if [ "$json" = 1 ]; then
-    emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -R . | jq -s --argjson exit "$test_rc" --argjson seconds "$seconds" --arg log "$log_file" --argjson mutated "$mutated" \
-      '{exit: $exit, seconds: $seconds, log: $log, mutated: $mutated, failures: .}'
+    emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -R . | jq -s --argjson exit "$test_rc" --argjson seconds "$seconds" --arg log "$log_file" --argjson mutated "$mutated" --argjson timed_out "$timed_out" \
+      '{exit: $exit, seconds: $seconds, log: $log, mutated: $mutated, timed_out: $timed_out, failures: .}'
   else
-    echo "th-review: tests exited $test_rc in ${seconds}s; log: $log_file" >&2
+    if [ "$timed_out" = true ]; then
+      echo "th-review: tests timed out after ${timeout_s}s; log: $log_file" >&2
+    else
+      echo "th-review: tests exited $test_rc in ${seconds}s; log: $log_file" >&2
+    fi
     emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -Rr '"  \(.)"' >&2
   fi
 }

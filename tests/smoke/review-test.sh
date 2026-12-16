@@ -59,6 +59,22 @@ esac
 printf 'NX_NO_CLOUD=%s NX_DAEMON=%s\n' "${NX_NO_CLOUD:-}" "${NX_DAEMON:-}" >> "$TMP/pm.envs"
 [ ! -f "$TMP/pm.$phase.out" ] || cat "$TMP/pm.$phase.out"
 [ ! -f "$TMP/pm.$phase.err" ] || cat "$TMP/pm.$phase.err" >&2
+if [ -f "$TMP/pm.$phase.sleep" ]; then
+  sleep "$(cat "$TMP/pm.$phase.sleep")"
+fi
+if [ -f "$TMP/pm.$phase.hang" ]; then
+  sleep 31 &
+  echo $! > "$TMP/pm.$phase.child_pid"
+  wait
+fi
+if [ -f "$TMP/pm.$phase.hang_noterm" ]; then
+  (trap '' TERM; exec sleep 32) &
+  echo $! > "$TMP/pm.$phase.child_pid"
+  wait
+fi
+if [ -f "$TMP/pm.$phase.after" ]; then
+  cat "$TMP/pm.$phase.after"
+fi
 if [ -f "$TMP/pm.$phase.rc" ]; then
   exit "$(cat "$TMP/pm.$phase.rc")"
 fi
@@ -114,7 +130,9 @@ reset_fakes() {
   rm -f "$TMP/gh.calls" "$TMP/gh.pr_view.err" "$TMP/gh.pr_view.json" \
     "$TMP/pm.calls" "$TMP/pm.pwds" "$TMP/pm.envs" "$TMP/prefix.calls" \
     "$TMP/pm.install.out" "$TMP/pm.install.err" "$TMP/pm.install.rc" "$TMP/pm.install.nx" \
+    "$TMP/pm.install.sleep" "$TMP/pm.install.hang" "$TMP/pm.install.after" "$TMP/pm.install.child_pid" \
     "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" "$TMP/pm.test.touch" \
+    "$TMP/pm.test.sleep" "$TMP/pm.test.hang" "$TMP/pm.test.after" "$TMP/pm.test.child_pid" "$TMP/pm.test.hang_noterm" \
     "$HOME/.config/th-worktools/review.conf"
 }
 
@@ -253,8 +271,9 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
   and (.seconds | type == "number" and . >= 0 and floor == .)
   and .log == $log
   and .mutated == false
+  and .timed_out == false
   and .failures == ["Error: handled expected warning"]
-  and (keys | sort == ["exit","failures","log","mutated","seconds"])
+  and (keys_unsorted == ["exit","seconds","log","mutated","timed_out","failures"])
 ' >/dev/null || fail "$name: JSON=[$out]"
 case "$err" in
   *INSTALL_OUT_LINE*|*INSTALL_ERR_LINE*|*PASS*|*TEST_ERR_LINE*|*"ok line"*)
@@ -935,4 +954,241 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.mutant.log" '
 case "$err" in
   *"warning:"*|*"left new files"*) fail "$name: avisó cuando empezó cambiado: [$err]" ;;
 esac
+pass "$name"
+
+# 29. --timeout inválido sale con 2 sin instalar
+name="--timeout inválido (abc, -1, vacío, >6 dígitos, sin valor) sale con 2 sin instalar y 999999 se acepta"
+reset_fakes
+setup_pr_worktree 29
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+for bad_val in abc -1 "" 9999999; do
+  run_review "$PR_CODE" test --timeout "$bad_val" --yes
+  [ "$rc" = 2 ] || fail "$name ($bad_val): exit=$rc, esperado 2: [$err]"
+  case "$err" in "th-review: --timeout requires a whole number of seconds (0 = no limit)"*) ;; *) fail "$name ($bad_val): err=[$err]" ;; esac
+done
+
+run_review "$PR_CODE" test --timeout
+[ "$rc" = 2 ] || fail "$name (sin valor): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --timeout requires a whole number of seconds (0 = no limit)"*) ;; *) fail "$name (sin valor): err=[$err]" ;; esac
+
+run_review "$PR_CODE" test --timeout 999999 --json
+[ "$rc" = 0 ] || fail "$name (999999): exit=$rc, esperado 0: [$err]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name: llamó a pm"
+pass "$name"
+
+# 30. plazo vence durante la instalación
+name="plazo vence durante la instalación sale con 1, imprime aviso timed out y no corre tests"
+reset_fakes
+setup_pr_worktree 30
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'install partial line\n' > "$TMP/pm.install.out"
+: > "$TMP/pm.install.hang"
+
+run_review "$PR_CODE" test --timeout 1 --yes --json
+[ "$rc" = 1 ] || fail "$name: exit=$rc, esperado 1: [$err]"
+[ -z "$out" ] || fail "$name: stdout no vacío: [$out]"
+case "$err" in
+  *"install partial line"*"th-review: pnpm install timed out after 1s; see $PR_DIR/tests.log") ;;
+  *) fail "$name: stderr inesperado: [$err]" ;;
+esac
+[ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
+[ -f "$TMP/pm.install.child_pid" ] || fail "$name: falta child_pid"
+child_pid="$(cat "$TMP/pm.install.child_pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo sleep ($child_pid) sigue vivo"
+fi
+pass "$name"
+
+# 31. plazo vence durante los tests (JSON y texto)
+name="plazo vence durante los tests sale con 0, timed_out true, exit 124, failures del log y sin hijos vivos"
+reset_fakes
+setup_pr_worktree 31
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'FAIL src/hang.test.ts\nbefore hang line\n' > "$TMP/pm.test.out"
+: > "$TMP/pm.test.hang"
+
+run_review "$PR_CODE" test --timeout 2 --yes --json
+[ "$rc" = 0 ] || fail "$name (--json): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 124
+  and .timed_out == true
+  and .log == $log
+  and .mutated == false
+  and (.seconds | type == "number" and . >= 0 and floor == .)
+  and .failures == ["FAIL src/hang.test.ts", "FAIL src/hang.test.ts", "before hang line"]
+  and (keys_unsorted == ["exit","seconds","log","mutated","timed_out","failures"])
+' >/dev/null || fail "$name (--json): JSON=[$out]"
+[ -f "$TMP/pm.test.child_pid" ] || fail "$name (--json): falta child_pid"
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name (--json): hijo sleep ($child_pid) sigue vivo"
+fi
+
+rm -f "$TMP/pm.test.child_pid"
+run_review "$PR_CODE" test --timeout 2 --yes
+[ "$rc" = 0 ] || fail "$name (texto): exit=$rc, esperado 0: [$err]"
+[ -z "$out" ] || fail "$name (texto): stdout no vacío: [$out]"
+case "$err" in
+  *"th-review: tests timed out after 2s; log: $PR_DIR/tests.log"*"  FAIL src/hang.test.ts"*"  before hang line"*) ;;
+  *) fail "$name (texto): stderr inesperado: [$err]" ;;
+esac
+[ -f "$TMP/pm.test.child_pid" ] || fail "$name (texto): falta child_pid"
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name (texto): hijo sleep ($child_pid) sigue vivo"
+fi
+pass "$name"
+
+# 32. --timeout 08 se acepta (no octal)
+name="--timeout 08 se acepta (no octal)"
+reset_fakes
+setup_pr_worktree 32
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --timeout 08 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 33. --timeout 0 no corta un comando que dura más de 1 s
+name="--timeout 0 no corta un comando que dura más de 1 s"
+reset_fakes
+setup_pr_worktree 33
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '2\n' > "$TMP/pm.test.sleep"
+printf 'AFTER_SLEEP\n' > "$TMP/pm.test.after"
+
+run_review "$PR_CODE" test --timeout 0 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0 and .timed_out == false' >/dev/null || fail "$name: JSON=[$out]"
+grep -qxF 'AFTER_SLEEP' "$PR_DIR/tests.log" || fail "$name: falta AFTER_SLEEP en tests.log: [$(cat "$PR_DIR/tests.log")]"
+pass "$name"
+
+# 34. SIGKILL a th-review con --timeout 0 no deja procesos hijos huérfanos
+name="SIGKILL a th-review con --timeout 0 no deja procesos hijos huérfanos"
+reset_fakes
+setup_pr_worktree 34
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+: > "$TMP/pm.test.hang"
+
+(cd "$PR_CODE" && exec "$REVIEW" test --timeout 0 --yes --json >/dev/null 2>"$TMP/review.err") &
+rev_pid=$!
+
+waited=0
+while [ ! -s "$TMP/pm.test.child_pid" ] && [ "$waited" -lt 50 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+[ -s "$TMP/pm.test.child_pid" ] || { kill -KILL "$rev_pid" 2>/dev/null || true; fail "$name: no creó child_pid"; }
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+
+kill -KILL "$rev_pid" 2>/dev/null || true
+wait "$rev_pid" 2>/dev/null || true
+
+waited=0
+while kill -0 "$child_pid" 2>/dev/null && [ "$waited" -lt 40 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo sleep ($child_pid) sigue vivo tras SIGKILL"
+fi
+pass "$name"
+
+# 35. un hijo que ignora SIGTERM muere con SIGKILL tras la gracia de 2 s
+name="plazo vence con un hijo que ignora SIGTERM: lo mata con SIGKILL tras 2 s"
+reset_fakes
+setup_pr_worktree 35
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+: > "$TMP/pm.test.hang_noterm"
+
+run_review "$PR_CODE" test --timeout 2 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 124 and .timed_out == true' >/dev/null || fail "$name: JSON=[$out]"
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo que ignora SIGTERM ($child_pid) sigue vivo"
+fi
+pass "$name"
+
+# 36. instalación y tests comparten un único plazo
+name="instalación y tests comparten el plazo: la instalación de 4 s deja menos de 6 s a los tests"
+reset_fakes
+setup_pr_worktree 36
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '4\n' > "$TMP/pm.install.sleep"
+: > "$TMP/pm.test.hang"
+
+# Plazo único: <= 5 s de tests (2 s restantes, 1 s de redondeo de SECONDS y 2 s de gracia si el grupo aún parece vivo); reiniciado: >= 6 s.
+run_review "$PR_CODE" test --timeout 6 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.timed_out == true and .seconds <= 5' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 37. SIGKILL a th-review con plazo no deja hijos ni el marcador temporal
+name="SIGKILL a th-review con plazo no deja hijos vivos ni th-timeout.* en TMPDIR"
+reset_fakes
+setup_pr_worktree 37
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+: > "$TMP/pm.test.hang"
+mkdir -p "$TMP/rwd-tmp"
+
+(cd "$PR_CODE" && TMPDIR="$TMP/rwd-tmp" exec "$REVIEW" test --timeout 60 --yes --json >/dev/null 2>"$TMP/review.err") &
+rev_pid=$!
+
+waited=0
+while [ ! -s "$TMP/pm.test.child_pid" ] && [ "$waited" -lt 50 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+[ -s "$TMP/pm.test.child_pid" ] || { kill -KILL "$rev_pid" 2>/dev/null || true; fail "$name: no creó child_pid"; }
+child_pid="$(cat "$TMP/pm.test.child_pid")"
+
+kill -KILL "$rev_pid" 2>/dev/null || true
+wait "$rev_pid" 2>/dev/null || true
+
+waited=0
+while kill -0 "$child_pid" 2>/dev/null && [ "$waited" -lt 40 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+if kill -0 "$child_pid" 2>/dev/null; then
+  kill -KILL "$child_pid" 2>/dev/null || true
+  fail "$name: hijo sleep ($child_pid) sigue vivo tras SIGKILL"
+fi
+left="$(find "$TMP/rwd-tmp" -name 'th-timeout.*' 2>/dev/null)"
+[ -z "$left" ] || fail "$name: quedó el marcador: [$left]"
 pass "$name"

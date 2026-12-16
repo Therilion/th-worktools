@@ -17,8 +17,8 @@ usage() {
 Usage: th-review start [--base <branch>] [--json]
        th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
-       th-review test [--base <branch>] [--script <name>] [--yes] [--json]
-       th-review mutate [--base <branch>] [--yes] [--json]
+       th-review test [--base <branch>] [--script <name>] [--timeout <s>] [--yes] [--json]
+       th-review mutate [--base <branch>] [--timeout <s>] [--yes] [--json]
        th-review restore [--yes] [--json]
        th-review [start|draft|publish|test|mutate|restore] -h | --help
 
@@ -40,13 +40,15 @@ publish  Compare comments.md against comments.draft.md and publish one GitHub re
 test     Install dependencies and run tests for a same-repo PR, returning a short summary (dry-run unless --yes).
   --base <branch>  Base branch for nx affected (default: local refs/remotes/origin/HEAD).
   --script <name>  Run package.json script <name> instead of nx affected / test.
+  --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run the tests.
-  --json           Write one JSON object to stdout: {exit, seconds, log, mutated, failures} (or dry-run plan).
+  --json           Write one JSON object to stdout: {exit, seconds, log, mutated, timed_out, failures} (or dry-run plan).
 
 mutate   Run Stryker mutation testing on JS/TS diff lines for a same-repo PR (dry-run unless --yes).
   --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
+  --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run Stryker.
-  --json           Write one JSON object to stdout: {score, killed, survived, no_coverage, timeout, mutated, survivors} (or dry-run plan).
+  --json           Write one JSON object to stdout: {score, killed, survived, no_coverage, timeout, timed_out, mutated, survivors} (or dry-run plan).
 
 restore  Reset code/ to the PR commit and clean untracked files, keeping ignored files (dry-run unless --yes).
   --yes            Actually reset and clean code/.
