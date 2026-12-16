@@ -1139,19 +1139,20 @@ fi
 pass "$name"
 
 # 36. instalación y tests comparten un único plazo
-name="instalación y tests comparten el plazo: la instalación de 2 s deja menos de 3 s a los tests"
+name="instalación y tests comparten el plazo: la instalación de 4 s deja menos de 6 s a los tests"
 reset_fakes
 setup_pr_worktree 36
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
 commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
-printf '2\n' > "$TMP/pm.install.sleep"
+printf '4\n' > "$TMP/pm.install.sleep"
 : > "$TMP/pm.test.hang"
 
-run_review "$PR_CODE" test --timeout 3 --yes --json
+# Plazo único: <= 5 s de tests (2 s restantes, 1 s de redondeo de SECONDS y 2 s de gracia si el grupo aún parece vivo); reiniciado: >= 6 s.
+run_review "$PR_CODE" test --timeout 6 --yes --json
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
-printf '%s' "$out" | jq -e '.timed_out == true and .seconds < 3' >/dev/null || fail "$name: JSON=[$out]"
+printf '%s' "$out" | jq -e '.timed_out == true and .seconds <= 5' >/dev/null || fail "$name: JSON=[$out]"
 pass "$name"
 
 # 37. SIGKILL a th-review con plazo no deja hijos ni el marcador temporal
