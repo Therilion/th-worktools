@@ -30,7 +30,7 @@ pass "$name"
 
 name="close <ruta> --json de un worktree desacoplado da branch null y delete.branch false"
 out="$(cd "$TMP/repo" && "$WT" close "$dest" --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
-expected="{\"branch\":null,\"delete\":{\"branch\":false,\"worktree\":true},\"dirty\":false,\"ignored\":[],\"merged\":true,\"missing\":false,\"path\":\"$dest\",\"unpushed\":0}"
+expected="{\"branch\":null,\"delete\":{\"branch\":false,\"worktree\":true},\"dirty\":false,\"ignored\":[],\"locked\":false,\"merged\":true,\"missing\":false,\"path\":\"$dest\",\"unpushed\":0}"
 [ "$(printf '%s' "$out" | jq -S -c .)" = "$expected" ] || fail "$name: plan=[$out]"
 pass "$name"
 

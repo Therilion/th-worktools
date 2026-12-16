@@ -30,7 +30,7 @@ list_worktrees() {
   elif [ -z "$rows" ]; then
     echo "no worktrees under $root" >&2
   else
-    printf '%s\n' "$rows" | jq -r --arg default "$default" \
-      '"\(.branch // "(detached)")  \(if .missing then "missing" elif .dirty == null then "dirty unknown" elif .dirty then "dirty" else "clean" end)  \(if .merged == null then "containment unknown" elif .merged then "contained in \($default)" else "not contained in \($default)" end)  \(if .pr then "PR #\(.pr.number) \(.pr.state) (base \(.pr.base))\(if .pr.ahead == null then ", cannot compare with PR head" elif .pr.ahead then ", local commits after it" else "" end)  " else "" end)\(.path)"'
+    printf '%s\n' "$rows" | jq -r --arg default "${default#refs/remotes/}" \
+      '"\(.branch // "(detached)")  \(if .missing then "missing" elif .dirty == null then "dirty unknown" elif .dirty then "dirty" else "clean" end)\(if .locked then ", locked" else "" end)  \(if .merged == null then "containment unknown" elif .merged then "contained in \($default)" else "not contained in \($default)" end)  \(if .pr then "PR #\(.pr.number) \(.pr.state) (base \(.pr.base))\(if .pr.ahead == null then ", cannot compare with PR head" elif .pr.ahead then ", local commits after it" else "" end)  " else "" end)\(.path)"'
   fi
 }
