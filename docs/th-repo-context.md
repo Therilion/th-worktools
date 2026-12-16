@@ -74,7 +74,7 @@ th-ctx index | grep auth
 
 **Errores relevantes:**
 
-- Sin subcomando, subcomando desconocido, opción desconocida, `--path`, `--base` o `--ticket` sin valor (o `--ticket` empezando por `-`), `--base` o `--ticket` sin `--changed`, `--ticket` con clave inválida (no cumple `^[A-Z][A-Z0-9]+-[0-9]+$`), `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento posicional inesperado → código `2` (uso a stderr).
+- Sin subcomando, subcomando desconocido, opción desconocida, `--path`, `--base` o `--ticket` sin valor (o `--ticket` empezando por `-`), `--base` o `--ticket` sin `--changed`, `--ticket` con clave inválida (no cumple `^[A-Z][A-Z0-9]+-[0-9]+$`), `--budget` que no es un entero >= 0 (vacío, negativo, decimal…), o argumento posicional inesperado → código `2` (mensaje y línea de uso a stderr).
 - Falta `git` o `jq` en `PATH` → código `3`.
 - Fuera de un repositorio git, `--path` inexistente, no es un directorio (`--path is not a directory: <p>`), contiene un segmento `..`, o es absoluto y no está dentro de un directorio `docs` declarado (`--path must be relative to the repo root or inside a declared docs dir: <p>`) → código `4`.
 - Con `--changed`: falta `refs/remotes/origin/HEAD` (`no default branch for origin; pass --base`), `--base <rama>` no tiene referencia local `refs/remotes/origin/<rama>`, o no existe `merge-base` entre la base y `HEAD` → código `4`.
