@@ -2,7 +2,7 @@
 
 `th-wt` (`skills/th-worktree/scripts/th-wt`) es el script del skill `th-worktree`. Crea, abre (también un PR de GitHub), lista y cierra git worktrees del repositorio actual sin modificar el checkout principal.
 
-> **Estado en v0.1:** están implementados `new`, `checkout`, `pr`, `list`, `close` y `link`. `new` y `checkout` también enlazan los archivos ignorados del `.conf` del repo (#7) e instalan las dependencias según el lockfile (#6). La raíz de worktrees y la instalación de dependencias se configuran con un archivo o variables de entorno (#8, ver «Configuración»). Si `codegraph` está instalado, `new`, `checkout` y `pr` indexan el worktree y `close --yes` borra el índice (#9, ver «Configuración» y «Integración con codegraph»). Desde la terminal se puede invocar como `th-wt <subcomando>` si enlazas el script en el `PATH` (#11, ver el README); la ruta completa sigue valiendo: `"$HOME/.local/share/th-worktools/skills/th-worktree/scripts/th-wt"`. `install.sh` instala el kit (#12a) y `verify.sh` comprueba la instalación (#12b); la guía de instalación en tres pasos, con los requisitos y los permisos sugeridos, está en el README (#13).
+Se invoca como `th-wt <subcomando>` (con el enlace que crea `install.sh` en `~/.local/bin`) o con la ruta completa `"$HOME/.local/share/th-worktools/skills/th-worktree/scripts/th-wt"`. La instalación, los requisitos y los permisos sugeridos están en el README.
 
 ---
 
@@ -598,7 +598,7 @@ Después de las dependencias, con `TH_CODEGRAPH=auto` y `codegraph` en `PATH`, `
 - `init` falla: se conserva el worktree, sale con `0`, `codegraph: false` y stderr avisa `th-wt: warning: codegraph init failed in <ruta>; run 'codegraph init -y' there manually`.
 - En un repo grande `init` puede tardar minutos: quien invoque `new`, `checkout` o `pr` debe usar un timeout largo. Si se corta, el worktree ya existe: ejecuta `codegraph init -y` a mano dentro de él.
 - `list` y `close` ignoran lo que genera codegraph (el directorio `.codegraph/` sin seguimiento y sus archivos ignorados) al calcular `dirty` y `ignored`, así que un worktree indexado sale limpio. Si el repo versiona archivos bajo `.codegraph/`, los cambios en ellos sí cuentan como `dirty`. `th-wt` no toca el `.gitignore` propio de codegraph (`.codegraph/.gitignore`): un `git status` manual muestra `?? .codegraph/` salvo que agregues `.codegraph/` a tu gitignore global (`git config --global core.excludesFile`).
-- `close --yes` borra el índice (ver `close`, punto 5). No se reindexan ni se indexan worktrees creados antes de #9.
+- `close --yes` borra el índice (ver `close`, punto 5). Solo se indexa al crear el worktree: los que ya existen no se indexan ni se reindexan.
 
 ### `pr --json`
 

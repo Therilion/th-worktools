@@ -128,3 +128,8 @@ Cuando un test necesita simular que `main` avanzó en `origin` sin que el clon l
 ### Compatibilidad con Bash 3.2 y BSD/GNU en los tests
 
 Los archivos de `tests/` pasan por ShellCheck y se ejecutan con `/bin/bash` 3.2 en macOS y en Ubuntu, por lo que deben respetar las mismas reglas de portabilidad descritas en [`docs/plan-v0.1.md` (§5 y §6)](plan-v0.1.md).
+
+## 3. Releases
+
+- Cada versión de la hoja de ruta del README es una línea de releases que empieza en `vX.Y.0`. Sus historias entran en `main` sin publicar release hasta completarla; una corrección urgente que salga antes va como patch de la línea anterior.
+- El minor de cada versión se fija con el footer `Release-As: X.Y.Z`, que va al final del cuerpo del commit squash, como último párrafo y tras una línea en blanco (si va antes de la lista de commits, se ignora).
