@@ -274,10 +274,10 @@ group_ranges_by_config() {
   done < <(printf '%s\n' "${matched_cfgs[@]}" | LC_ALL=C sort -u)
 }
 
-# Summarizes Stryker report $1 (stripping $2 prefix from file keys, using $3 mutated array) into one JSON object.
+# Summarizes Stryker report $1 (stripping $2 prefix from file keys, using $3 mutated array and $4 timed_out boolean) into one JSON object.
 summarize_mutation_json() {
-  local json_file="$1" code_prefix="$2" mutated_json="$3"
-  jq -c --arg prefix "$code_prefix" --argjson mutated "$mutated_json" '
+  local json_file="$1" code_prefix="$2" mutated_json="$3" timed_out_json="${4:-false}"
+  jq -c --arg prefix "$code_prefix" --argjson mutated "$mutated_json" --argjson timed_out "$timed_out_json" '
     def relpath: if startswith($prefix) then .[$prefix | length :] else . end;
     (.files // {}) as $files
     | [ $files | to_entries[] | .key as $k | (.value.mutants // [])[] | . + { _file: ($k | relpath) } ] as $all
@@ -294,6 +294,7 @@ summarize_mutation_json() {
         survived: $survived,
         no_coverage: $no_coverage,
         timeout: $timeout,
+        timed_out: $timed_out,
         mutated: $mutated,
         survivors: $survivors
       }
@@ -301,13 +302,18 @@ summarize_mutation_json() {
 }
 
 review_mutate() {
-  local base_arg="" yes=0 json=0
+  local base_arg="" yes=0 json=0 timeout_s=540
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)
         { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--base requires a branch name"
         case "$2" in -*) bad_usage "--base requires a branch name, got option: $2" ;; esac
         base_arg="$2"
+        shift 2 ;;
+      --timeout)
+        [ $# -ge 2 ] || bad_usage "--timeout requires a whole number of seconds (0 = no limit)"
+        case "$2" in ''|*[!0-9]*|???????*) bad_usage "--timeout requires a whole number of seconds (0 = no limit)" ;; esac
+        timeout_s=$((10#$2))
         shift 2 ;;
       --yes) yes=1; shift ;;
       --json) json=1; shift ;;
@@ -342,7 +348,7 @@ review_mutate() {
 
   if [ ${#mutate_ranges[@]} -eq 0 ]; then
     if [ "$json" = 1 ]; then
-      jq -n '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, mutated: [], survivors: []}'
+      jq -n '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, timed_out: false, mutated: [], survivors: []}'
     else
       echo "th-review: no JS/TS lines to mutate" >&2
     fi
@@ -401,6 +407,12 @@ review_mutate() {
     || die 3 "node >= 22.5 is required (path.matchesGlob)"
 
   rm -f "$mutation_file"
+  # shellcheck disable=SC2034 # read by run_with_deadline and install_deps in lib.sh
+  local run_deadline=0 run_timed_out=0 timed_out_json=false
+  if [ "$timeout_s" -gt 0 ]; then
+    # shellcheck disable=SC2034 # read by run_with_deadline in lib.sh
+    run_deadline=$((SECONDS + timeout_s))
+  fi
   install_deps "$log_file"
 
   { [ -f "$pr_code_dir/node_modules/.bin/stryker" ] && [ -x "$pr_code_dir/node_modules/.bin/stryker" ]; } || die 4 "stryker is not installed in this repo (node_modules/.bin/stryker)"
@@ -441,16 +453,23 @@ review_mutate() {
       [ "$keep" = 1 ] && mutate_spec="${mutate_spec:+$mutate_spec,}${matched_ranges[$j]}"
     done
 
-    executed_files+=("${kept_files[@]}")
     build_stryker_cmd "$wrapper_file" "$mutate_spec"
     write_stryker_wrapper "$wrapper_file" "$cfg"
 
     stryker_rc=0
+    run_timed_out=0
     echo "th-review: running stryker ($mutate_cmd)" >&2
     if [ ${#mutate_env[@]} -gt 0 ]; then
-      (cd "$pr_code_dir" && env "${mutate_env[@]}" "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
+      run_with_deadline "$log_file" env "${mutate_env[@]}" "${mutate_args[@]}" || stryker_rc=$?
     else
-      (cd "$pr_code_dir" && "${mutate_args[@]}" >> "$log_file" 2>&1 </dev/null) || stryker_rc=$?
+      run_with_deadline "$log_file" "${mutate_args[@]}" || stryker_rc=$?
+    fi
+
+    if [ "$run_timed_out" = 1 ]; then
+      rm -f "$mutation_file"
+      echo "th-review: stryker timed out after ${timeout_s}s; log: $log_file" >&2
+      timed_out_json=true
+      break
     fi
 
     if [ "$stryker_rc" -ne 0 ] || [ ! -f "$mutation_file" ] || [ ! -r "$mutation_file" ] || ! jq -e 'type == "object"' "$mutation_file" >/dev/null 2>&1; then
@@ -463,6 +482,7 @@ review_mutate() {
     tmp_report="$_mutate_reports_dir/$run_idx.json"
     { cp "$mutation_file" "$tmp_report" && rm -f "$mutation_file"; } || { rm -f "$mutation_file"; die 1 "failed to save mutation report"; }
     report_files+=("$tmp_report")
+    executed_files+=("${kept_files[@]}")
   done
 
   if [ ${#executed_files[@]} -eq 0 ]; then
@@ -473,7 +493,7 @@ review_mutate() {
 
     warn_new_files "install or stryker"
     local empty_summary
-    empty_summary="$(jq -n '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, mutated: [], survivors: []}')"
+    empty_summary="$(jq -n --argjson timed_out "$timed_out_json" '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, timed_out: $timed_out, mutated: [], survivors: []}')"
     emit_mutation_summary "$empty_summary" "$json" "$log_file"
     return 0
   fi
@@ -493,7 +513,7 @@ review_mutate() {
 
   local executed_mutated_json summary_json
   executed_mutated_json="$(printf '%s\n' "${executed_files[@]}" | jq -R . | jq -s .)"
-  summary_json="$(summarize_mutation_json "$mutation_file" "$pr_code_dir/" "$executed_mutated_json")" || die 1 "failed to parse $mutation_file"
+  summary_json="$(summarize_mutation_json "$mutation_file" "$pr_code_dir/" "$executed_mutated_json" "$timed_out_json")" || die 1 "failed to parse $mutation_file"
 
   warn_new_files "install or stryker"
   emit_mutation_summary "$summary_json" "$json" "$log_file"

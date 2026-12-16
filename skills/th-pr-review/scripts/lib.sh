@@ -562,14 +562,113 @@ require_runner_deps() {
   fi
 }
 
+_rwd_cmd_pid=""
+_rwd_watch_pid=""
+_rwd_marker=""
+
+_cleanup_rwd() {
+  if [ -n "${_rwd_cmd_pid:-}" ]; then
+    kill -TERM -- -"$_rwd_cmd_pid" 2>/dev/null || true
+    kill -KILL -- -"$_rwd_cmd_pid" 2>/dev/null || true
+  fi
+  if [ -n "${_rwd_watch_pid:-}" ]; then
+    kill -TERM -- -"$_rwd_watch_pid" 2>/dev/null || true
+  fi
+  [ -z "${_rwd_marker:-}" ] || rm -f "$_rwd_marker"
+}
+
+# Globals: run_deadline (SECONDS value; 0 = no limit), set by the caller as
+#   run_deadline=0; [ "$timeout_s" = 0 ] || run_deadline=$((SECONDS + timeout_s))
+# run_with_deadline <log_file> <cmd> [args...]
+#   Runs (cd "$pr_code_dir" && "$@" >> "$log_file" 2>&1 </dev/null) in its own process group.
+#   Returns the command's exit code, or 124 if the deadline hit (and sets run_timed_out=1; else run_timed_out=0).
+#   If the deadline already passed, it does not start the command: returns 124 with run_timed_out=1.
+run_with_deadline() {
+  local log_file="$1"
+  shift
+  # shellcheck disable=SC2034 # read by callers
+  run_timed_out=0
+  local deadline="${run_deadline:-0}"
+  if [ "$deadline" -ne 0 ] && [ "$SECONDS" -ge "$deadline" ]; then
+    # shellcheck disable=SC2034 # read by callers
+    run_timed_out=1
+    return 124
+  fi
+
+  local prev_traps had_m=0 rc=0 parent_pid="$$"
+  prev_traps="$(trap -p INT TERM HUP)"
+  _rwd_cmd_pid=""
+  _rwd_watch_pid=""
+  _rwd_marker=""
+
+  if [ "$deadline" -ne 0 ]; then
+    _rwd_marker="$(mktemp "${TMPDIR:-/tmp}/th-timeout.XXXXXX")" || die 1 "cannot create temporary file"
+  fi
+
+  trap '_cleanup_rwd; exit 130' INT
+  trap '_cleanup_rwd; exit 143' TERM
+  trap '_cleanup_rwd; exit 129' HUP
+
+  case $- in *m*) had_m=1 ;; esac
+  set -m
+  (cd "$pr_code_dir" && "$@" >> "$log_file" 2>&1 </dev/null) &
+  _rwd_cmd_pid=$!
+  (
+    while true; do
+      sleep 1
+      if ! kill -0 "$parent_pid" 2>/dev/null; then
+        kill -TERM -- -"$_rwd_cmd_pid" 2>/dev/null || true
+        sleep 2
+        kill -KILL -- -"$_rwd_cmd_pid" 2>/dev/null || true
+        exit 0
+      fi
+      if [ "$deadline" -ne 0 ] && [ "$SECONDS" -ge "$deadline" ]; then
+        printf '1\n' > "$_rwd_marker"
+        kill -TERM -- -"$_rwd_cmd_pid" 2>/dev/null || true
+        sleep 2
+        kill -KILL -- -"$_rwd_cmd_pid" 2>/dev/null || true
+        exit 0
+      fi
+    done
+  ) >/dev/null 2>&1 </dev/null &
+  _rwd_watch_pid=$!
+  [ "$had_m" = 1 ] || set +m
+
+  wait "$_rwd_cmd_pid" 2>/dev/null || rc=$?
+  if [ -n "$_rwd_marker" ] && [ -s "$_rwd_marker" ] && kill -0 -- -"$_rwd_cmd_pid" 2>/dev/null; then
+    wait "$_rwd_watch_pid" 2>/dev/null || true
+  else
+    kill -TERM -- -"$_rwd_watch_pid" 2>/dev/null || true
+    wait "$_rwd_watch_pid" 2>/dev/null || true
+  fi
+  _rwd_cmd_pid=""
+  _rwd_watch_pid=""
+
+  if [ -n "$_rwd_marker" ] && [ -s "$_rwd_marker" ]; then
+    # shellcheck disable=SC2034 # read by callers
+    run_timed_out=1
+    rc=124
+  fi
+  [ -z "$_rwd_marker" ] || rm -f "$_rwd_marker"
+  _rwd_marker=""
+
+  trap - INT TERM HUP
+  [ -z "$prev_traps" ] || eval "$prev_traps"
+  return "$rc"
+}
+
 # Truncates log $1, installs dependencies in $pr_code_dir with optional $prefix_bin, and sets $install_bytes.
-# On failure, prints the last 20 log lines to stderr and exits 1.
+# On failure or timeout, prints the last 20 log lines to stderr and exits 1.
 install_deps() {
-  local log_file="$1" install_cmd install_rc=0
+  local log_file="$1" install_cmd install_rc=0 run_timed_out=0
   install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
   { : > "$log_file"; } 2>/dev/null || die 1 "cannot write $log_file"
   echo "th-review: installing dependencies ($install_cmd)" >&2
-  (cd "$pr_code_dir" && ${prefix_bin:+"$prefix_bin"} "$pm" "${sub[@]}" >> "$log_file" 2>&1 </dev/null) || install_rc=$?
+  run_with_deadline "$log_file" ${prefix_bin:+"$prefix_bin"} "$pm" "${sub[@]}" || install_rc=$?
+  if [ "$run_timed_out" = 1 ]; then
+    tail -n 20 "$log_file" >&2 || true
+    die 1 "$pm install timed out after ${timeout_s:-0}s; see $log_file"
+  fi
   if [ "$install_rc" -ne 0 ]; then
     tail -n 20 "$log_file" >&2 || true
     die 1 "$pm install failed (exit $install_rc); see $log_file"
