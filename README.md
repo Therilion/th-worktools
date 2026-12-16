@@ -32,10 +32,10 @@ Detalle del paso 2 (`install.sh`):
   ./install.sh --link-here --yes  # lo aplica
   ```
 
-- Enlaza `~/.local/share/th-worktools` (la ruta fija que usa el `SKILL.md`) al clon, cada `skills/th-*/` en los agentes y `th-wt` en `~/.local/bin/`.
+- Enlaza `~/.local/share/th-worktools` (la ruta fija que usa el `SKILL.md`) al clon, cada `skills/th-*/` en los agentes y `th-wt`, `th-ctx` y `th-review` en `~/.local/bin/`.
 - Por defecto instala en los agentes cuyo binario está en el `PATH`: `claude` (`~/.claude/skills/`) y `agy` (`~/.gemini/config/skills/`). `--agents claude` (o `claude,agy`) elige cuáles.
 - Nunca toca una ruta que no sea del kit: la deja, instala el resto y sale con `4`. Repetirlo es seguro: lo que ya está bien sale como `ok`.
-- `th-wt` desde la terminal exige que `~/.local/bin` esté en el `PATH`.
+- Usar `th-wt`, `th-ctx` o `th-review` desde la terminal exige que `~/.local/bin` esté en el `PATH`.
 
 Detalle del paso 3 (`verify.sh`):
 
@@ -143,11 +143,11 @@ Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.
 | `start [--base <rama>] [--json]` | Abre la revisión actual o versiona la anterior (`report.v<K>.md`, `comments.v<K>.md`) en `state.json` cuando cambia el PR, la base o ya se publicó (sin red) |
 | `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) |
 | `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) |
-| `test [--base <rama>] [--script <nombre>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx, `nx affected -t typecheck,lint,test`), con la salida en `tests.log` y un resumen corto |
-| `mutate [--base <rama>] [--yes] [--json]` | Instala dependencias y ejecuta StrykerJS solo sobre las líneas cambiadas de un PR del propio repo (rechaza forks), con el informe en `mutation.json` y el score y los supervivientes como resumen |
+| `test [--base <rama>] [--script <nombre>] [--timeout <s>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx, `nx affected -t typecheck,lint,test`), con la salida en `tests.log` y un resumen corto |
+| `mutate [--base <rama>] [--timeout <s>] [--yes] [--json]` | Instala dependencias y ejecuta StrykerJS solo sobre las líneas cambiadas de un PR del propio repo (rechaza forks), con el informe en `mutation.json` y el score y los supervivientes como resumen |
 | `restore [--yes] [--json]` | Lista los cambios locales en `code/` o restaura el worktree al commit del PR (conservando lo ignorado y `.codegraph/`), pensado tras mutaciones manuales |
 
-Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish`, `test`, `mutate` y `restore` son dry-run por defecto (`--yes` para ejecutar) y `state.json` evita publicar dos veces la misma revisión. Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
+Todo vive junto al worktree del PR en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/`, sin escribir nada en el repositorio: `report.md` es solo para ti y nunca se publica. `publish`, `test`, `mutate` y `restore` son dry-run por defecto (`--yes` para ejecutar) y `state.json` evita publicar dos veces la misma revisión. `test` y `mutate` cortan la instalación y la ejecución a los 540 s (`--timeout <s>`; `0` = sin límite), y pueden anteponer un comando a la instalación por organización (p. ej. para inyectar el token de un registro privado) con `~/.config/th-worktools/review.conf` (ver [`examples/config/review.conf`](examples/config/review.conf)). Se usa desde Claude Code o Antigravity CLI (`/th-pr-review`, con `disable-model-invocation: true`) o desde la terminal con `th-review`.
 
 La referencia completa (formato de `comments.md`, `state.json`, salida `--json` y códigos de salida) está en [`docs/th-pr-review.md`](docs/th-pr-review.md).
 

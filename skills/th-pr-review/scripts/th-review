@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# an exported CDPATH makes cd print the directory and breaks $(cd … && pwd)
+unset CDPATH
 
 src="${BASH_SOURCE[0]}"
 case "$src" in */*) ;; *) src="./$src" ;; esac
@@ -29,7 +31,7 @@ start    Open or rotate the review state for a new revision (creates state.json 
   --json           Write one JSON object to stdout: {revision, rotated, previous}.
 
 draft    Validate comments.md against the PR diff, warn on length limits, record state.json and save comments.draft.md. Offline.
-  --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
+  --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: the base in state.json, else local refs/remotes/origin/HEAD).
   --json           Write one JSON object to stdout: {event, comments, draft, revision, warnings}.
 
 publish  Compare comments.md against comments.draft.md and publish one GitHub review (dry-run unless --yes).
