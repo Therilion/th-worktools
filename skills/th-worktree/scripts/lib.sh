@@ -595,8 +595,8 @@ print_created_summary() {
   printf '  path:      %s\n  branch:    %s\n  linked:    %s\n  deps:      %s\n  codegraph: %s\n' "$1" "$2" "${l:-none}" "$deps" "$cg" >&2
 }
 
-# Local default branch (e.g. origin/main) from refs/remotes/origin/HEAD; empty if unset. Offline.
-local_default_branch() { git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true; }
+# Local default ref (e.g. refs/remotes/origin/main) from refs/remotes/origin/HEAD; empty if unset. Offline.
+local_default_branch() { git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null || true; }
 
 # Prints origin's default branch (empty if origin's HEAD is not a symref); fails only if origin cannot be read.
 origin_default_branch() {
@@ -610,7 +610,7 @@ fetch_origin_branch() {
   git fetch -q --no-tags origin "+refs/heads/$1:refs/remotes/origin/$1"
 }
 
-# --remote prelude shared by list and close: checks gh, fetches origin's default branch and reads PRs. Sets $default (origin/<branch>) and $prs in the caller; needs $repo. $1 = PR limit, $2 = only PRs from this head branch (optional).
+# --remote prelude shared by list and close: checks gh, fetches origin's default branch and reads PRs. Sets $default (refs/remotes/origin/<branch>) and $prs in the caller; needs $repo. $1 = PR limit, $2 = only PRs from this head branch (optional).
 load_remote() {
   local limit="${1:-$pr_limit}" head="${2:-}" base filter=()
   [ -z "$head" ] || filter=(--head "$head")
@@ -618,7 +618,7 @@ load_remote() {
   base="$(origin_default_branch)" || die 4 "cannot read origin (unreachable or no access)"
   [ -n "$base" ] || die 4 "cannot determine origin's default branch"
   fetch_origin_branch "$base" || die 4 "fetch of origin/$base failed"
-  default="origin/$base"
+  default="refs/remotes/origin/$base"
   # ${filter[@]+...}: bash 3.2 fails on an empty array under set -u
   prs="$(gh pr list -R "$repo" --state all --limit "$limit" ${filter[@]+"${filter[@]}"} --json number,state,baseRefName,headRefName,headRefOid,isCrossRepository)" || die 4 "gh pr list failed (not authenticated, or no access to GitHub or $repo?)"
   jq -e 'type == "array" and all(.[]; type == "object")' <<<"$prs" >/dev/null 2>&1 || die 4 "unexpected output from gh pr list"
@@ -643,21 +643,20 @@ wt_status() {
 # One JSON object per line for each worktree under $1, only the one matching branch or path $5 if given (kept out of $(...): bash 3.2 mis-parses case inside it).
 # If $6 is true, passes --ignored to git status and includes ignored entries (excluding only_links) in .ignored.
 list_rows() {
-  local root="$1" default="$2" prs="$3" remote="$4" only="${5:-}" with_ignored="${6:-false}" path line head dirty missing ref name merged rc out pr oid ahead ignored ent ign
+  local root="$1" default="$2" prs="$3" remote="$4" only="${5:-}" with_ignored="${6:-false}" path="" line head="" dirty missing ref="" name="" detached=false locked=false merged rc out pr oid ahead ignored ent ign
   while IFS= read -r line; do
     case "$line" in
-      "worktree "*) path="${line#worktree }" ;;
+      "worktree "*) path="${line#worktree }"; head=""; ref=""; name=""; detached=false; locked=false ;;
       "HEAD "*) head="${line#HEAD }" ;;
-      "branch "*|detached)
-        case "$path" in "$root"*) ;; *) continue ;; esac
-        if [ "$line" = detached ]; then
-          ref="$head"
-          name=""
-        else
-          ref="${line#branch }"
-          name="${ref#refs/heads/}"
+      "branch "*) ref="${line#branch }"; name="${ref#refs/heads/}" ;;
+      detached) detached=true; ref="$head"; name="" ;;
+      locked|"locked "*) locked=true ;;
+      "")
+        [ -n "$path" ] || continue
+        if { [ -z "$ref" ] && [ "$detached" = false ]; } || { case "$path" in "$root"*) false ;; *) true ;; esac; } || { [ -n "$only" ] && [ "$name" != "$only" ] && [ "$path" != "$only" ]; }; then
+          path=""
+          continue
         fi
-        [ -z "$only" ] || [ "$name" = "$only" ] || [ "$path" = "$only" ] || continue
         dirty=false
         missing=false
         ignored="[]"
@@ -705,10 +704,11 @@ list_rows() {
             case "$rc" in 0) ahead=false ;; 1) ahead=true ;; esac
           fi
         fi
-        jq -cn --arg path "$path" --arg branch "$name" --argjson dirty "$dirty" --argjson merged "$merged" --argjson missing "$missing" --argjson remote "$remote" --argjson pr "$pr" --argjson ahead "$ahead" --argjson with_ignored "$with_ignored" --argjson ignored "$ignored" \
-          '{path: $path, branch: (if $branch == "" then null else $branch end), dirty: $dirty, merged: $merged, missing: $missing}
+        jq -cn --arg path "$path" --arg branch "$name" --argjson dirty "$dirty" --argjson merged "$merged" --argjson missing "$missing" --argjson locked "$locked" --argjson remote "$remote" --argjson pr "$pr" --argjson ahead "$ahead" --argjson with_ignored "$with_ignored" --argjson ignored "$ignored" \
+          '{path: $path, branch: (if $branch == "" then null else $branch end), dirty: $dirty, merged: $merged, missing: $missing, locked: $locked}
            + if $remote then {pr: ($pr | if . == null then null else {number, state, base: .baseRefName, ahead: $ahead} end)} else {} end
-           + if $with_ignored then {ignored: $ignored} else {} end' ;;
+           + if $with_ignored then {ignored: $ignored} else {} end'
+        path="" ;;
     esac
-  done <<<"$wt_porcelain"
+  done <<<"$wt_porcelain"$'\n'
 }
