@@ -367,6 +367,8 @@ Decisiones cerradas al implementarlo (decidido en la historia 5):
 - **Contenido y coincidencia por subcadena:** en lugar de `grep -lF` como dice la lista de arriba, la búsqueda en contenido es una búsqueda literal por subcadena hecha en la misma pasada de `awk` que extrae título y resumen (cada documento se lee una sola vez). Se acepta la coincidencia por subcadena (`ABC-12` también casa `ABC-123`) tanto en historial como en contenido (anotado con `# shortcut:` en el código).
 - **Texto con `--changed`:** sin clave (`ticket: null`), las filas mantienen exactamente el formato anterior (`* 1 ref `, `  2 refs`, `* 0 refs`). Con clave, la columna de marcas pasa a dos caracteres (`*` o espacio, y `T` o espacio) seguidos de un espacio y `<n> ref(s)` (p. ej. `*T 1 ref `, ` T 0 refs`, `   2 refs`); el presupuesto se calcula sobre esa misma fila.
 
+> La v0.3.1 (historia 6) añade como fuente del historial el del propio repo; ver [`plan-v0.3.1.md`](plan-v0.3.1.md). La v0.3.1 cambia además la coincidencia por subcadena por una con límites, en historial y contenido, y en la fuente del repo usa `--no-merges`.
+
 ### 8.3 Información del ticket desde Jira
 
 La clave dice qué documentos tocó el ticket; el ticket dice **qué se pidió**, que es lo que la review compara con el diff.
