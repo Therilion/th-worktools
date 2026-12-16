@@ -428,7 +428,7 @@ review_mutate() {
   _mutate_tmp_dir="$pr_code_dir/.stryker-tmp"
   _mutate_reports_dir="$(mktemp -d "${TMPDIR:-/tmp}/th-mutate.XXXXXX")" || die 1 "cannot create temporary directory"
   # absolute: node reads its files after run_with_deadline cds into code/
-  _mutate_reports_dir="$(cd -P "$_mutate_reports_dir" && pwd)" || die 1 "cannot resolve temporary directory"
+  _mutate_reports_dir="$(cd -P -- "$_mutate_reports_dir" && pwd)" || die 1 "cannot resolve temporary directory"
   trap '_cleanup_mutate_tmp' EXIT
   trap '_cleanup_mutate_tmp; exit 130' INT
   trap '_cleanup_mutate_tmp; exit 143' TERM

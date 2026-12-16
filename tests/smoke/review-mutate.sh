@@ -1502,15 +1502,17 @@ if [ "$HAS_NODE_GLOB" = 0 ]; then
   pass "$name (saltado: node sin path.matchesGlob)"
 else
 reset_fakes
-rm -f "$TMP/cfg.pid"
+rm -f "$TMP/cfg.pid" "$TMP/cfg.env"
 setup_pr_worktree 32
+printf '{}\n' > "$REPO_DIR/nx.json"
 cat > "$REPO_DIR/stryker.config.mjs" <<'CFG'
 import { writeFileSync } from "node:fs";
+writeFileSync(process.env.TMP + "/cfg.env", `${process.env.NX_NO_CLOUD} ${process.env.NX_DAEMON}\n`);
 writeFileSync(process.env.TMP + "/cfg.pid", String(process.pid));
 await new Promise((r) => setTimeout(r, 30000));
 export default { testRunner: "vitest" };
 CFG
-git -C "$REPO_DIR" add stryker.config.mjs
+git -C "$REPO_DIR" add stryker.config.mjs nx.json
 git -C "$REPO_DIR" commit -q -m "slow stryker config"
 git -C "$REPO_DIR" update-ref refs/remotes/origin/main HEAD
 git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
@@ -1530,6 +1532,7 @@ case "$err" in
 esac
 ! grep -q ' exec ' "$TMP/pm.calls" || fail "$name: llamó a Stryker: [$(cat "$TMP/pm.calls")]"
 [ -f "$TMP/cfg.pid" ] || fail "$name: no lanzó node"
+[ "$(cat "$TMP/cfg.env")" = "true false" ] || fail "$name: el filtro no recibió NX_NO_CLOUD/NX_DAEMON: [$(cat "$TMP/cfg.env")]"
 if kill -0 "$(cat "$TMP/cfg.pid")" 2>/dev/null; then
   kill -KILL "$(cat "$TMP/cfg.pid")" 2>/dev/null || true
   fail "$name: quedó node vivo"
