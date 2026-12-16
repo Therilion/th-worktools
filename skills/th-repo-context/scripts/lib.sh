@@ -1,7 +1,17 @@
 # shellcheck shell=bash
 
 die() { echo "th-ctx: $2" >&2; exit "$1"; }
-bad_usage() { [ $# -eq 0 ] || echo "th-ctx: $1" >&2; usage >&2; exit 2; }
+# Prints only the subcommand's synopsis line from usage(); fields are compared, not regex-matched, and $cmd comes through ENVIRON (awk -v would expand backslash escapes), so 'i.dex' or 'index x' never match 'index'.
+bad_usage() {
+  [ $# -eq 0 ] || echo "th-ctx: $1" >&2
+  usage | c="${cmd:-}" awk -v t="th-ctx" '
+    BEGIN { c = ENVIRON["c"] }
+    { sub(/^Usage: /, ""); sub(/^ +/, "") }
+    $1 == t && $2 == c { print "Usage: " $0 " (see " t " " c " --help)"; found = 1; exit }
+    $1 == t && $2 ~ /^\[/ && $3 == "-h" { subs = $2 }
+    END { if (!found) { gsub(/[][]/, "", subs); print "Usage: " t " <" subs "> ... (see " t " --help)" } }' >&2
+  exit 2
+}
 # For an argument no option arm matched: -h/--help prints usage (exit 0), anything else is a usage error.
 bad_arg() {
   case "$1" in

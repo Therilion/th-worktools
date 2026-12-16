@@ -37,7 +37,7 @@ setup_pr_worktree() {
   PR_CODE="$wt_code"
 }
 
-name="--help y -h en th-review y subcomando draft salen con 0 y muestran Usage; subcomando ausente/desconocido o flag inválido salen con 2"
+name="--help y -h en th-review y subcomando draft salen con 0 y muestran Usage"
 mkdir -p "$TMP/norepo"
 for flag in --help -h; do
   run_review "$TMP/norepo" "$flag"
@@ -50,20 +50,29 @@ for flag in --help -h; do
   case "$out" in *Usage:*) ;; *) fail "$name: th-review draft $flag: falta Usage: [$out]" ;; esac
   [ -z "$err" ] || fail "$name: th-review draft $flag: stderr no vacío: [$err]"
 done
+pass "$name"
+
 expect_usage_error() {
   run_review "$TMP/norepo" "$@"
   [ "$rc" = 2 ] || fail "$name: ($*): exit=$rc, esperado 2: [$err]"
   case "$err" in "th-review: "*) ;; *) fail "$name: ($*): falta prefijo th-review: [$err]" ;; esac
-  case "$err" in *Usage:*) ;; *) fail "$name: ($*): falta Usage en stderr: [$err]" ;; esac
+  [ "$(wc -l < "$TMP/review.err" | tr -d ' ')" = 2 ] || fail "$name: ($*): stderr no tiene 2 líneas: [$err]"
+  [ "${err#*$'\n'}" = "$usage_line" ] || fail "$name: ($*): línea de uso inesperada: [$err]"
   [ -z "$out" ] || fail "$name: ($*): stdout no vacío: [$out]"
 }
-expect_usage_error
-expect_usage_error bogus
+name="un error de uso en draft muestra solo el mensaje y la línea de uso de draft"
+usage_line="Usage: th-review draft [--base <branch>] [--json] (see th-review draft --help)"
 expect_usage_error draft --bogus
 expect_usage_error draft extra
 expect_usage_error draft --base
 expect_usage_error draft --base ""
 expect_usage_error draft --base --json
+pass "$name"
+
+name="sin subcomando o con uno desconocido muestra el mensaje y la línea de uso genérica"
+usage_line="Usage: th-review <start|draft|publish|test|mutate|restore> ... (see th-review --help)"
+expect_usage_error
+expect_usage_error bogus
 pass "$name"
 
 name="falta de git o jq en PATH sale con 3"

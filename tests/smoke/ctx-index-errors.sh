@@ -76,8 +76,27 @@ for args in "index --bogus" "bogus" "" "index extra" "index --json --bogus"; do
   [ "$rc" = 2 ] || fail "$name: ($args) exit=$rc, esperado 2: [$err]"
   case "$err" in *"th-ctx: "*) ;; *) fail "$name: ($args) falta el mensaje th-ctx: [$err]" ;; esac
   case "$err" in *Usage*) ;; *) fail "$name: ($args) stderr sin uso: [$err]" ;; esac
+  [ "$(wc -l <"$TMP/ctx-err")" -eq 2 ] || fail "$name: ($args) stderr no tiene 2 líneas: [$err]"
   [ -z "$out" ] || fail "$name: ($args) stdout no está vacío: [$out]"
 done
+pass "$name"
+
+name="error de uso en index → exit 2 y stderr solo con el mensaje y la línea de uso de index"
+expect_usage_lines() { # <línea 1> <línea 2> <args...>
+  local want="$1"$'\n'"$2"
+  shift 2
+  run "$FIX" "$@"
+  [ "$rc" = 2 ] || fail "$name: $*: exit=$rc, esperado 2"
+  [ "$err" = "$want" ] || fail "$name: $*: stderr: [$err]"
+  [ -z "$out" ] || fail "$name: $*: stdout no está vacío: [$out]"
+}
+expect_usage_lines "th-ctx: unknown option: --bogus" "Usage: th-ctx index [--path <dir>] [--budget <tokens>] [--changed [--base <branch>] [--ticket <key>]] [--json] (see th-ctx index --help)" index --bogus
+pass "$name"
+
+name="th-ctx sin subcomando o con subcomando desconocido → exit 2 y stderr solo con el mensaje y la línea de uso genérica"
+generic="Usage: th-ctx <index> ... (see th-ctx --help)"
+expect_usage_lines "th-ctx: missing subcommand" "$generic"
+expect_usage_lines "th-ctx: unknown subcommand: bogus" "$generic" bogus
 pass "$name"
 
 name="--path seguido de otro flag → exit 2 con el uso por stderr y stdout vacío"
@@ -87,6 +106,7 @@ for args in "index --path --json" "index --path --x" "index --json --path --json
   [ "$rc" = 2 ] || fail "$name: ($args) exit=$rc, esperado 2: [$err]"
   case "$err" in *"th-ctx: "*) ;; *) fail "$name: ($args) falta el mensaje th-ctx: [$err]" ;; esac
   case "$err" in *Usage*) ;; *) fail "$name: ($args) stderr sin uso: [$err]" ;; esac
+  [ "$(wc -l <"$TMP/ctx-err")" -eq 2 ] || fail "$name: ($args) stderr no tiene 2 líneas: [$err]"
   [ -z "$out" ] || fail "$name: ($args) stdout no está vacío: [$out]"
 done
 pass "$name"
