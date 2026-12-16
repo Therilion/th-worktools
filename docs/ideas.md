@@ -73,7 +73,6 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
 - `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
 - `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
-- `th-review restore --json` sin `--yes` devuelve `{restored: [...]}` con los archivos que restauraría, y parece que ya los restauró (visto en la prueba del trabajo, historia 5 de la v0.3). Usar otra clave en el dry-run (p. ej. `to_restore`) o añadir `dry_run: true`; cambia lo decidido en §7.4 de `plan-v0.3.md`.
 
 ## Instalación, CI y releases
 

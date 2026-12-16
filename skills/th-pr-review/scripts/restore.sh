@@ -52,11 +52,15 @@ review_restore() {
   fi
 
   if [ "$json" = 1 ]; then
-    local restored_json="[]"
+    local paths_json="[]"
     if [ "${#paths[@]}" -gt 0 ]; then
-      restored_json="$(printf '%s\n' "${paths[@]}" | jq -R . | jq -s .)"
+      paths_json="$(printf '%s\n' "${paths[@]}" | jq -R . | jq -s .)"
     fi
-    jq -n --argjson restored "$restored_json" '{restored: $restored}'
+    if [ "$yes" = 1 ]; then
+      jq -n --argjson restored "$paths_json" '{dry_run: false, restored: $restored}'
+    else
+      jq -n --argjson to_restore "$paths_json" '{dry_run: true, to_restore: $to_restore}'
+    fi
   elif [ "$yes" = 0 ]; then
     if [ "${#paths[@]}" -eq 0 ]; then
       echo "th-review: code/ is clean" >&2
