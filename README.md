@@ -158,6 +158,5 @@ La referencia completa (formato de `comments.md`, `state.json`, salida `--json` 
 | v0.1    | `th-worktree`, instalación y CI                                           |
 | v0.2    | `th-repo-context`: índice de la documentación del repo, generado al vuelo |
 | v0.3    | `th-pr-review`: revisión de PRs con mutation testing limitado al diff     |
-| v0.4    | `th-integration-context`: contexto compartido entre repos                 |
 
-El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md), [`docs/plan-v0.2.md`](docs/plan-v0.2.md), [`docs/plan-v0.3.md`](docs/plan-v0.3.md) y [`docs/plan-v0.3.1.md`](docs/plan-v0.3.1.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de cada versión están en [`docs/ideas.md`](docs/ideas.md).
+El detalle de las decisiones está en [`docs/plan-v0.1.md`](docs/plan-v0.1.md), [`docs/plan-v0.2.md`](docs/plan-v0.2.md), [`docs/plan-v0.3.md`](docs/plan-v0.3.md), [`docs/plan-v0.3.1.md`](docs/plan-v0.3.1.md) y [`docs/plan-v0.3.2.md`](docs/plan-v0.3.2.md); la guía de desarrollo y tests en [`docs/desarrollo.md`](docs/desarrollo.md). Las ideas que quedan fuera de cada versión están en [`docs/ideas.md`](docs/ideas.md).
