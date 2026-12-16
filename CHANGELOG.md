@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.1](https://github.com/Therilion/th-worktools/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Features
+
+* **th-pr-review:** add --timeout to test and mutate ([#64](https://github.com/Therilion/th-worktools/issues/64)) ([0cba3c8](https://github.com/Therilion/th-worktools/commit/0cba3c84e5fea8e771a11fa0afc7b5860aba86d6))
+* **th-pr-review:** run typecheck and lint with nx affected ([#65](https://github.com/Therilion/th-worktools/issues/65)) ([0b3981e](https://github.com/Therilion/th-worktools/commit/0b3981ef32d00877c3570ff97037302aaf6dd823))
+* **th-repo-context:** search the ticket key in the repo history ([#61](https://github.com/Therilion/th-worktools/issues/61)) ([991ff2d](https://github.com/Therilion/th-worktools/commit/991ff2df45f94cb33e1d797736bb9e3629b604cb))
+* **th-repo-context:** skip agent config dirs and use description as summary ([#62](https://github.com/Therilion/th-worktools/issues/62)) ([7a6a3a7](https://github.com/Therilion/th-worktools/commit/7a6a3a7708ad310ee5324fd1cd10de6a55d385dd))
+
+
+### Bug Fixes
+
+* print only the usage line on usage errors ([#59](https://github.com/Therilion/th-worktools/issues/59)) ([e5dea5c](https://github.com/Therilion/th-worktools/commit/e5dea5c70f726945f64c89d37ba4b6d80342b157))
+* **th-pr-review:** keep the stryker config filter under --timeout ([#66](https://github.com/Therilion/th-worktools/issues/66)) ([7340371](https://github.com/Therilion/th-worktools/commit/73403718bf014170e7eadf99d6e2573bf4115783))
+* **th-pr-review:** mark restore --json dry-run with to_restore ([#58](https://github.com/Therilion/th-worktools/issues/58)) ([08257d2](https://github.com/Therilion/th-worktools/commit/08257d2fd83a6ea30a0385f0b5be9eef490af041))
+* **th-worktree:** reject link origins in the git dir or the worktrees root ([#60](https://github.com/Therilion/th-worktools/issues/60)) ([58c588d](https://github.com/Therilion/th-worktools/commit/58c588d37e343b01c33c7430f1feae4af2a0a6a7))
+* **th-worktree:** show locked worktrees and use the full default ref ([#57](https://github.com/Therilion/th-worktools/issues/57)) ([07dda6e](https://github.com/Therilion/th-worktools/commit/07dda6e85089514efb78687f49f0c1f21ae8c810))
+
 ## [0.3.0](https://github.com/Therilion/th-worktools/compare/v0.2.2...v0.3.0) (2026-12-15)
 
 
