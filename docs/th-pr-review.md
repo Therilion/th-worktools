@@ -308,7 +308,7 @@ th-review publish --pending --yes
 th-review test [--base <rama>] [--script <nombre>] [--timeout <s>] [--yes] [--json]
 ```
 
-Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` (o en `../tests.mutant.log` si `code/` tiene cambios) y devuelve un resumen corto (`exit`, `seconds`, `log`, `mutated`, `timed_out`, `failures`). En un monorepo Nx (`nx.json` en la raíz), sin `--script`, ejecuta `nx affected -t test` contra la base del PR (aunque exista un script `test` raíz); con `--script <nombre>` ejecuta un script concreto de `package.json`. Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
+Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossRepository: false`), guarda la salida completa en `../tests.log` (o en `../tests.mutant.log` si `code/` tiene cambios) y devuelve un resumen corto (`exit`, `seconds`, `log`, `mutated`, `timed_out`, `failures`). En un monorepo Nx (`nx.json` en la raíz), sin `--script`, ejecuta `nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static` (aunque exista un script `test` raíz; Nx omite los proyectos que no tengan alguno de esos tres objetivos); con `--script <nombre>` ejecuta ese script concreto de `package.json` sin cambios. Rechaza PRs de forks y no instala ni ejecuta código sin `--yes`.
 
 **Flags:**
 
@@ -328,7 +328,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
 4. Lee `~/.config/th-worktools/review.conf` (o `$XDG_CONFIG_HOME/th-worktools/review.conf`), si existe, y busca un `deps-prefix` para el propietario del repo (ver abajo). Si el archivo es inválido o ilegible sale con `4`.
 5. Antes de instalar, valida la base (`--base` siempre contra `refs/remotes/origin/<rama>`, `4`: `no local ref for base: origin/<rama>`; sin `--base`, `refs/remotes/origin/HEAD` solo si Nx la necesita, `4`: `no default branch for origin; pass --base`), detecta el gestor según el lockfile en la raíz del worktree (`pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `package-lock.json` → `npm ci`; sin ninguno: `4` `no supported lockfile (pnpm-lock.yaml or package-lock.json)`) y elige el comando de test en este orden:
    - `--script <nombre>`: exige que `package.json` exista y tenga `.scripts[<nombre>]` como string no vacío (`4`: `no script '<nombre>' in package.json`); usa `<pm> run <nombre>`.
-   - Sin `--script`, si existe `nx.json` en la raíz del worktree (aunque exista un script `test` raíz; no lo requiere): usa `pnpm exec nx affected -t test --base=<base_sha> --head=HEAD` (con `pnpm`) o `npm exec --no -- nx affected -t test --base=<base_sha> --head=HEAD` (con `npm`).
+   - Sin `--script`, si existe `nx.json` en la raíz del worktree (aunque exista un script `test` raíz; no lo requiere): usa `pnpm exec nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static` (con `pnpm`) o `npm exec --no -- nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static` (con `npm`). Nx omite los proyectos que no tengan alguno de los tres objetivos, y `--output-style=static` evita que, sin TTY, Nx 23 solo escriba un resumen y la salida de las tareas no llegue al log.
    - Si `package.json` tiene `.scripts.test` como string no vacío: usa `<pm> test`.
    - En otro caso: sale con `4` (`no test script in package.json (pass --script <name>)`).
    Siempre que exista `nx.json` en la raíz del worktree, el comando de test elegido (sea `nx affected` o `--script <nombre>`, ya que el script puede invocar a `nx`) corre con `NX_NO_CLOUD=true` y `NX_DAEMON=false`; la instalación nunca los recibe.
@@ -339,7 +339,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
    - Primero instala las dependencias (anteponiendo el `deps-prefix` como argumento si aplica, nunca con `eval`, y **sin** `NX_NO_CLOUD`/`NX_DAEMON`). Si vence el plazo durante la instalación, envía `TERM` al grupo de procesos (y `KILL` al grupo tras 2 s si sigue vivo), no ejecuta los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install timed out after <s>s; see <log>`). Si la instalación falla por otro motivo, tampoco ejecuta los tests, imprime las últimas 20 líneas del log a **stderr** y sale con `1` (`<pm> install failed (exit <n>); see <log>`).
    - Si se eligió `nx affected` y tras instalar `node_modules/.bin/nx` no es ejecutable, no se ejecutan los tests y sale con `4` (`nx is not installed in this repo (node_modules/.bin/nx)`), evitando que `pnpm exec nx` caiga a un `nx` global fuera del lockfile.
    - Luego ejecuta el comando de test elegido bajo el tiempo restante del plazo (siempre **sin** `deps-prefix`, y con `NX_NO_CLOUD=true` y `NX_DAEMON=false` únicamente en este paso siempre que exista `nx.json`), midiendo únicamente la duración de los tests en segundos enteros (`seconds`). Si el plazo vence durante los tests (o ya venció al acabar la instalación), envía `TERM` al grupo de procesos y, si sigue vivo a los 2 s, `KILL` al grupo (sin dejar procesos hijos vivos), fija `exit: 124` y `timed_out: true`; en caso contrario fija `timed_out: false`.
-   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación; si venció el plazo, con lo que haya quedado en el log), sin códigos ANSI de color ni líneas vacías (el archivo de log queda intacto): primero las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok` o `Error:` (búsqueda literal segura con salida binaria mediante `grep -a -F`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0` (incluido `124`), añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen o agoten el plazo no es un error del script: sale con `0` y lo refleja en `exit` y `timed_out`.
+   - Construye `failures` usando solo la parte del log escrita por los tests (sin la salida de la instalación; si venció el plazo, con lo que haya quedado en el log), sin códigos ANSI de color ni líneas vacías (el archivo de log queda intacto): primero, si Nx imprime el bloque `Failed tasks:`, la línea `Failed tasks:` y sus líneas `- <proyecto>:<objetivo>` (fuera del tope de 50); después las líneas que coinciden con `FAIL`, `✗`, `×`, `✖`, `●`, `not ok`, `Error:`, `error TS` (tsc) o `  error  ` (eslint) (búsqueda literal segura con salida binaria mediante `grep -a -F`), excluyendo las líneas de eslint con solo warnings (`✖ N problem(s) (0 errors, …)`, que salen con `exit: 0`), hasta un máximo de 50; después, solo si el código de salida de los tests es distinto de `0` (incluido `124`), añade las últimas 20 líneas de esa salida de tests, sin deduplicar. Que los tests fallen o agoten el plazo no es un error del script: sale con `0` y lo refleja en `exit` y `timed_out`.
    - Si `code/` estaba limpio antes de ejecutarse (`mutated: false`) y queda con cambios después (p. ej. un directorio `coverage/` generado por los tests y no ignorado por git), avisa por **stderr** con sus nombres (`th-review: warning: install or test left new files in code/: <rutas>`). En ese caso, la siguiente ejecución de `test` verá esos archivos y saldrá con `mutated: true` (`tests.mutant.log`), `draft` (como `publish` y `mutate`) pedirá `th-review restore`, y `th-review restore --yes` los borrará si no están ignorados por git.
 
 **Salida sin `--json`:**
@@ -349,7 +349,7 @@ Instala las dependencias y ejecuta los tests de un PR del propio repo (`isCrossR
   ```text
   th-review: dry-run (pass --yes to run the PR's code)
     install: with-token pnpm install --frozen-lockfile
-    test:    NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD
+    test:    NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD --output-style=static
     log:     /ruta/a/pr-reviews/pr-142/tests.log
   ```
 
@@ -363,7 +363,7 @@ En dry-run (ejemplo en monorepo Nx):
 {
   "dry_run": true,
   "install": "with-token pnpm install --frozen-lockfile",
-  "test": "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD",
+  "test": "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=9f0aa1234567890abcdef1234567890abcdef123 --head=HEAD --output-style=static",
   "log": "/ruta/a/pr-reviews/pr-142/tests.log",
   "mutated": false
 }
@@ -379,6 +379,8 @@ Con `--yes`:
   "mutated": false,
   "timed_out": false,
   "failures": [
+    "Failed tasks:",
+    "- auth:test",
     "FAIL src/auth.test.ts",
     "Error: expected 401, received 200"
   ]
@@ -389,13 +391,13 @@ Con `--yes`:
 |---|---|---|
 | `dry_run` | `boolean` | Solo en dry-run (`true`). |
 | `install` | `string` | Solo en dry-run: comando completo de instalación (con `deps-prefix` si aplica). |
-| `test` | `string` | Solo en dry-run: comando completo de tests (p. ej. `pnpm test`, `pnpm run <nombre>` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=<sha> --head=HEAD`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
+| `test` | `string` | Solo en dry-run: comando completo de tests (p. ej. `pnpm test`, `pnpm run <nombre>` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
 | `log` | `string` | Ruta de `../tests.log` (con `mutated: false`) o `../tests.mutant.log` (con `mutated: true`), en dry-run y con `--yes`. |
 | `mutated` | `boolean` | `true` si `code/` tenía cambios locales al lanzar `test` (ignorando `?? .codegraph/`); `false` si estaba limpio (en dry-run y con `--yes`). |
 | `exit` | `number` | Solo con `--yes`: código de salida del comando de tests (`124` si venció el plazo de `--timeout`). |
 | `seconds` | `number` | Solo con `--yes`: duración entera en segundos de la ejecución de los tests (sin la instalación). |
 | `timed_out` | `boolean` | Solo con `--yes`: `true` si venció el plazo de `--timeout` durante los tests (con `exit: 124`); `false` en caso contrario. |
-| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), hasta 50 líneas con marca de fallo (`grep -a -F`), seguidas de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
+| `failures` | `string[]` | Solo con `--yes`: de la salida de los tests (sin la instalación, sin códigos ANSI ni líneas vacías), primero `Failed tasks:` y sus líneas `- <proyecto>:<objetivo>` si Nx las imprime (fuera del tope de 50), seguidas de hasta 50 líneas con marca de fallo (`grep -a -F`, sin líneas de eslint con `0 errors`), y de las últimas 20 líneas de los tests si `exit != 0` (sin deduplicar). |
 
 #### Configuración: `review.conf`
 

@@ -625,7 +625,7 @@ base17="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
 run_review "$PR_CODE" test --base main --json
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
 [ -z "$err" ] || fail "$name: stderr no vacío: [$err]"
-expected_nx_cmd="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$base17 --head=HEAD"
+expected_nx_cmd="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=$base17 --head=HEAD --output-style=static"
 printf '%s' "$out" | jq -e --arg cmd "$expected_nx_cmd" '
   .dry_run == true
   and .install == "pnpm install --frozen-lockfile"
@@ -647,9 +647,9 @@ base18="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
 
 run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (pnpm): exit=$rc, esperado 0: [$err]"
-expected_pnpm_nx="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$base18 --head=HEAD"
+expected_pnpm_nx="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static"
 case "$err" in *"th-review: running tests ($expected_pnpm_nx)"*) ;; *) fail "$name (pnpm progress): [$err]" ;; esac
-expected_calls18="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm exec nx affected -t test --base=$base18 --head=HEAD")"
+expected_calls18="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_calls18" ] || fail "$name (pnpm calls): [$(cat "$TMP/pm.calls")]"
 expected_envs18="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (pnpm envs): [$(cat "$TMP/pm.envs")]"
@@ -663,9 +663,9 @@ printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
 run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (npm): exit=$rc, esperado 0: [$err]"
-expected_npm_nx="NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- nx affected -t test --base=$base18 --head=HEAD"
+expected_npm_nx="NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static"
 case "$err" in *"th-review: running tests ($expected_npm_nx)"*) ;; *) fail "$name (npm progress): [$err]" ;; esac
-expected_npm_calls18="$(printf '%s\n' "npm ci" "npm exec --no -- nx affected -t test --base=$base18 --head=HEAD")"
+expected_npm_calls18="$(printf '%s\n' "npm ci" "npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_npm_calls18" ] || fail "$name (npm calls): [$(cat "$TMP/pm.calls")]"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
 pass "$name"
@@ -689,7 +689,7 @@ printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 
 run_review "$PR_CODE" test --json
 [ "$rc" = 0 ] || fail "$name (origin/HEAD): exit=$rc, esperado 0: [$err]"
-printf '%s' "$out" | jq -e --arg cmd "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t test --base=$dev_sha --head=HEAD" '
+printf '%s' "$out" | jq -e --arg cmd "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=$dev_sha --head=HEAD --output-style=static" '
   .test == $cmd
 ' >/dev/null || fail "$name (origin/HEAD): JSON=[$out]"
 
@@ -823,6 +823,8 @@ printf '1\n' > "$TMP/pm.test.rc"
 run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
 expected_ansi='[
+  "Failed tasks:",
+  "- app:test",
   "   × should resolve a client 2ms",
   " FAIL  src/a.spec.ts",
   "   × should resolve a client 2ms",
@@ -1191,4 +1193,75 @@ if kill -0 "$child_pid" 2>/dev/null; then
 fi
 left="$(find "$TMP/rwd-tmp" -name 'th-timeout.*' 2>/dev/null)"
 [ -z "$left" ] || fail "$name: quedó el marcador: [$left]"
+pass "$name"
+
+# 38. bloque Failed tasks: de nx aparece al inicio de failures, seguido de tope 50 marcas y últimas 20 líneas
+name="nx Failed tasks: encabeza failures antes de las 50 marcas y la cola de 20 líneas"
+reset_fakes
+setup_pr_worktree 38
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+printf '1\n' > "$TMP/pm.test.rc"
+{
+  for i in $(seq 1 60); do printf 'FAIL case %d\n' "$i"; done
+  printf ' NX   Running targets typecheck, lint, test for 3 projects failed\n\n'
+  printf '\033[1mFailed tasks:\033[22m\n\n'
+  printf -- '- a:typecheck\n- b:lint\n- b:test\n\n'
+  printf '  Run duration:      687ms\n'
+  printf '  Cache:             0/3 hit (0%%)\n'
+} > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+expected_nx_ft="$(
+  {
+    printf '%s\n' 'Failed tasks:' '- a:typecheck' '- b:lint' '- b:test'
+    for i in $(seq 1 50); do printf 'FAIL case %d\n' "$i"; done
+    for i in $(seq 48 60); do printf 'FAIL case %d\n' "$i"; done
+    printf '%s\n' \
+      ' NX   Running targets typecheck, lint, test for 3 projects failed' \
+      'Failed tasks:' \
+      '- a:typecheck' \
+      '- b:lint' \
+      '- b:test' \
+      '  Run duration:      687ms' \
+      '  Cache:             0/3 hit (0%)'
+  } | jq -R . | jq -s .
+)"
+printf '%s' "$out" | jq -e --argjson exp "$expected_nx_ft" '
+  .exit == 1
+  and (.failures | length == 74)
+  and (.failures[0:4] == ["Failed tasks:","- a:typecheck","- b:lint","- b:test"])
+  and .failures == $exp
+' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 39. eslint con (0 errors se excluye de las marcas de failures; con errores se conserva, y entran los errores de tsc y eslint
+name="eslint con 0 errors se excluye de las marcas de failures; sus errores y los de tsc entran"
+reset_fakes
+setup_pr_worktree 39
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '%s\n' \
+  '✖ 21 problems (0 errors, 21 warnings)' \
+  '✖ 1 problem (0 errors, 1 warning)' \
+  '✖ 3 problems (2 errors, 1 warning)' \
+  "src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'." \
+  "  12:5  error  'x' is defined but never used  no-unused-vars" \
+  "  20:98  warning  Unknown word: \"claude\"  @cspell/spellchecker" > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .exit == 0 and .failures == [
+    "✖ 3 problems (2 errors, 1 warning)",
+    "src/a.ts(3,5): error TS2322: Type '"'"'string'"'"' is not assignable to type '"'"'number'"'"'.",
+    "  12:5  error  '"'"'x'"'"' is defined but never used  no-unused-vars"
+  ]
+' >/dev/null || fail "$name: JSON=[$out]"
 pass "$name"
