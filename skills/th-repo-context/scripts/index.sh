@@ -50,7 +50,7 @@ function cited(s, p,  at, i) {
   }
   return 0
 }
-FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0; self = FILENAME; sub(/^\.\//, "", self) }
+FNR == 1 { cur = idx[FILENAME]; fm = 0; dline = 0; fence = 0; cmt = 0; para = 0; np = 0; self = FILENAME; sub(/^\.\//, "", self) }
 {
   cur = idx[FILENAME]
   nlines[cur] = FNR
@@ -71,6 +71,14 @@ FNR == 1 { cur = idx[FILENAME]; fm = 0; fence = 0; cmt = 0; para = 0; np = 0; se
       v = unquote(trim(substr(line, 7)))
       if (v != "") ftitle[cur] = v
     }
+    else if (line ~ /^description:/) {
+      # the block scalar check runs before unquote, so a quoted value that starts with > or | is kept
+      v = trim(substr(line, 13))
+      if (v !~ /^[>|]/) { v = unquote(v); if (v != "") fdesc[cur] = v }
+    }
+    # a plain description that continues on an indented line would be cut: fall back to the paragraph, as for a block scalar
+    else if (dline && line ~ /^[ \t]+[^ \t]/) delete fdesc[cur]
+    dline = (line ~ /^description:/)
     next
   }
   line = trim(line)
@@ -103,7 +111,7 @@ END {
     if (p == "") continue
     t = (i in ftitle) ? ftitle[i] : ((i in htitle && htitle[i] != "") ? htitle[i] : "")
     if (t == "") { t = p; sub(/.*\//, "", t); sub(/\.mdx?$/, "", t) }
-    s = summ[i]
+    s = (i in fdesc) ? fdesc[i] : summ[i]
     gsub(/[\t\r]/, " ", t); gsub(/[\t\r]/, " ", s)
     sub(/^\.\//, "", p)
     printf "%s\t%d\t%d\t%s\t%s\t%d\t%s\t%d\n", p, nlines[i], int(bytes[i] / 4 + 0.5), t, s, (p in ischanged), m[i], (p in isticket)
@@ -164,6 +172,9 @@ CTX_FILES=( -type f \( -name '*.md' -o -name '*.mdx' \) ! -name '.env*' )
 ctx_set_prune() {
   CTX_PRUNE=( \( -type d -o -type l \) \( -name .git -o -name node_modules -o -name .codegraph -o -name vendor -o -name dist
     -o -name build -o -name target -o -name .venv -o -name .next -o -name coverage -o -name .agents -o -name .cursor -o -name .opencode
+    -o -path '*/.claude/skills' -o -path '*/.claude/commands' -o -path '*/.claude/agents' -o -path '*/.claude/worktrees'
+    -o -path '*/.gemini/skills' -o -path '*/.gemini/commands' -o -path '*/.gemini/agents'
+    -o -path '*/.agent/skills' -o -path '*/.agent/workflows'
     ${CTX_EXCLUDE[@]+"${CTX_EXCLUDE[@]}"} \) -prune -o )
 }
 
