@@ -78,6 +78,22 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review test`: tests de tiempos que fallan por la carga de una corrida completa; hoy se descartan corriéndolos a mano fuera de `th-review`.
 - `th-review`: `start.sh` y `draft.sh` repiten la plantilla inicial de `state.json` (`jq -n`, ~20 líneas); extraer un `new_state_json` a `lib.sh` para que no se desincronicen.
 
+## `th-evaluate` (nombre tentativo, v0.4)
+
+Skill nuevo: tres agentes con roles distintos analizan una idea, un ticket o una decisión antes de implementarla, y el agente principal sintetiza un plan. No modifica el repo. Una prueba a mano con un ticket real (2026-12-17) dio un plan más completo que el de un solo agente, aunque con ventaja: parte del trabajo previo ya estaba hecha.
+
+- Roles: **defensor** (mejor caso a favor y versión mínima útil), **atacante** (casos borde, costos y qué se rompe) e **indeciso** (supuestos sin verificar y qué dato cambiaría la decisión). Cada punto, con `archivo:línea` o un escenario concreto.
+- Flujo: el agente principal reúne el contexto una vez, los tres trabajan en paralelo sin verse, y la síntesis comprueba en el código lo que cambie el plan. Una sola ronda y sin voto por mayoría: con el mismo modelo comparten puntos ciegos.
+- Configuración en un `.conf` propio en `~/.config/th-worktools/`, con valores por defecto si no existe: agente, modelo y esfuerzo por rol, un `fallback` opcional por rol y el orquestador. El modelo del agente principal es el de la sesión. Un script lo valida y entrega los roles resueltos. Formato tentativo:
+  ```
+  orchestrator orca
+  role     atacante  antigravity  gemini-4-neon-high  -
+  fallback atacante  claude       claude-opus-5-5     high
+  ```
+- Disponibilidad de `agy`: solo si un rol lo usa, comprobar que su modelo aparezca en `agy models`, con un límite de 15 s. Con una VPN que bloquea el login, sale `Error: timed out waiting for available models` a los ~10 s; sin ella, la lista tarda ~3 s. Si falla, usar el `fallback` e indicarlo en el resultado; sin `fallback`, detenerse y avisar.
+- Orquestador: `orca` o `native` (los subagentes del propio agente). Otros, solo cuando haya un caso de uso.
+- Antes del plan de la v0.4: probarlo a mano en 2 tickets más y, en uno, compararlo con un solo agente que cubra los tres roles, para saber si la mejora viene del trío o del prompt.
+
 ## Instalación, CI y releases
 
 - `install.sh`: soportar más agentes: Pi y GitHub Copilot (hoy solo `claude` y `agy`).
