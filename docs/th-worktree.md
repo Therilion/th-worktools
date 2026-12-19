@@ -57,7 +57,7 @@ Los siguientes casos están documentados en [`ideas.md`](ideas.md) y aún no se 
 |---|---|---|
 | `TH_WORKTREES_ROOT` | `~/.worktrees` | Raíz de los worktrees. Ruta absoluta o con `~/` al inicio (se expande a `$HOME`); sin segmentos `.`, `..` ni vacíos; una barra final se ignora; no se expanden `$VAR`. Se resuelven los symlinks de la parte que existe |
 | `TH_INSTALL_DEPS` | `1` | `0` o `1`. Con `0`, `new` y `checkout` no instalan dependencias (`deps: "skipped"`); `pr` no cambia: nunca instala |
-| `TH_CODEGRAPH` | `auto` | `auto` (indexar con `codegraph` si está instalado) u `off`. Afecta a la creación (`new`, `checkout` y `pr`), no a `close` |
+| `TH_CODEGRAPH` | `auto` | `auto` (indexar con `codegraph` si está instalado) u `off`. Afecta a la creación (`new`, `checkout` y `pr`) y a la actualización (`pr --yes`), no a `close` |
 | `TH_PR_LIMIT` | `500` | Límite de PRs consultados en `list --remote` (mínimo `100`) |
 
 La configuración se carga al empezar cualquier subcomando, después de parsear sus argumentos (`--help` y los errores de uso, código `2`, no dependen de ella). Si el archivo o el entorno son inválidos, no se crea ni se borra nada y sale con código `4`:
@@ -79,7 +79,7 @@ Sintaxis exacta según `th-wt --help`:
 Usage: th-wt new <branch> [--base <branch>] [--json]
        th-wt checkout <branch> [--remote] [--json]
        th-wt list [--remote] [--json]
-       th-wt pr <n> [--json]
+       th-wt pr <n> [--yes] [--json]
        th-wt close <branch|path> [--remote] [--yes] [--force] [--json]
        th-wt link <branch> [--json]
        th-wt [new|checkout|list|pr|close|link] -h | --help
@@ -205,22 +205,50 @@ th-wt checkout feature/remote-work --remote --json
 ### `pr`
 
 ```text
-th-wt pr <n> [--json]
+th-wt pr <n> [--yes] [--json]
 ```
 
 Abre el PR `<n>` de GitHub del repo (también uno abierto desde un fork) en `~/.worktrees/<owner>/<repo>/pr-reviews/pr-<n>/code`, en una rama local `review/pr-<n>` con el último commit del PR y sin upstream. Actualiza `origin/<base>` para poder ver el diff. No toca el checkout principal ni tus ramas.
 
-**Orden de las comprobaciones:** primero las locales (sin red): `<n>` entero positivo sin ceros a la izquierda (código `2`), la ruta `pr-reviews/pr-<n>/code` libre y la rama `review/pr-<n>` inexistente (código `4`) y `gh` instalado (código `3`). Luego la red: `gh pr view`, `git fetch origin refs/pull/<n>/head` (solo `FETCH_HEAD`, no escribe refs) y el fetch de `origin/<base>`. El commit traído debe coincidir con el `headRefOid` que informa `gh` (`FETCH_HEAD` es estado compartido y el PR puede recibir un push entre las dos llamadas); si no, sale con `4` y conviene repetir. Si algo falla no se crea nada.
+**Modo actualización:** si `pr-reviews/pr-<n>/code` ya es un worktree registrado en la rama `review/pr-<n>` (misma `<n>`), `pr <n>` actualiza el worktree en su sitio para conservar `node_modules`, `dist`, `.nx` y los archivos de `pr-reviews/pr-<n>/` (p. ej. `report.md`):
+
+- **Sin `--yes` (dry-run):** comprueba el head remoto y muestra el plan (`<old7>` a `<new7>` y si hubo force push), sin modificar nada y saliendo con `0`.
+- **Con `--yes`:** actualiza `code/` al head nuevo y sincroniza el índice de `codegraph`.
+- **Head sin cambios (con o sin `--yes`):** sale con `0` sin tocar la rama ni el reflog.
+- **Otro estado:** si solo existe la ruta o solo la rama (o el worktree está en otro directorio), sale con `4` como al crear (`destination already exists` / `branch already exists`); con `HEAD` desacoplado u otra rama en esa ruta, ver «Errores relevantes». Al crear por primera vez, `--yes` se acepta y no cambia nada.
+
+**Orden de las comprobaciones:** primero las locales (sin red ni `gh`):
+
+1. `<n>` entero positivo sin ceros a la izquierda (código `2`).
+2. Si existe `pr-reviews/pr-<n>/code` o `review/pr-<n>`: en modo actualización comprueba que no tenga `HEAD` desacoplado ni otra rama, cambios en archivos versionados (`git status --porcelain --untracked-files=no`, ignorando `.codegraph/` como `list`), ni commits propios posteriores al PR (`after_pr` distinto de `0` o desconocido en el reflog) → código `4` (si hay cambios, sugiere `th-review restore`). Si no forma el worktree de `review/pr-<n>`, código `4`.
+3. `gh` instalado (código `3`).
+
+Luego la red (también en dry-run de actualización, porque hace falta conocer el head nuevo): `gh pr view`, `git fetch origin refs/pull/<n>/head` (solo `FETCH_HEAD`, no escribe refs) y el fetch de `origin/<base>`. El commit traído debe coincidir con el `headRefOid` que informa `gh` (`FETCH_HEAD` es estado compartido y el PR puede recibir un push entre las dos llamadas); si no, sale con `4` y conviene repetir. En actualización, `forced` es `true` cuando el head viejo no es ancestro del nuevo (`git merge-base --is-ancestor`).
+
+**Cómo se recrea la rama (`--yes`):** para actualizar cuando el head cambia, `th-wt` no usa `git reset --keep`: `th-wt close` y `th-review restore` leen la entrada `branch: Created` más antigua del reflog para contar `after_pr`, y un reset la mantendría en el commit inicial. En su lugar recrea `review/pr-<n>` en tres pasos: `git checkout -q --detach <nuevo>`, `git update-ref -d refs/heads/review/pr-<n> <viejo>` y `git checkout -q -b review/pr-<n>` (sin upstream, conservando archivos ignorados y un reflog que empieza en el commit nuevo). Si el primer `checkout` falla (p. ej. un archivo sin seguimiento que se sobrescribiría), sale con `4` sin cambiar nada; si falla un paso posterior, intenta volver a `review/pr-<n>` si aún existe y sale con `1`.
 
 Si `pr-reviews/pr-<n>/` ya existe con otros archivos (por ejemplo `report.md`) pero sin `code`, se abre igual.
 
-**Dependencias:** `pr` **no instala dependencias** (`deps: "skipped"`): el PR puede ser código de un tercero y la instalación lo ejecutaría (el `.npmrc` y el `packageManager` del PR controlan el gestor, y además hay scripts de ciclo de vida y `.pnpmfile.cjs`; `--ignore-scripts` no basta). Si hay un lockfile soportado, avisa por stderr con el comando a ejecutar a mano en el worktree si confías en el PR (`pnpm install --frozen-lockfile` / `npm ci`).
+**Dependencias:** `pr` **no instala dependencias** (`deps: "skipped"`): el PR puede ser código de un tercero y la instalación lo ejecutaría (el `.npmrc` y el `packageManager` del PR controlan el gestor, y además hay scripts de ciclo de vida y `.pnpmfile.cjs`; `--ignore-scripts` no basta). Si hay un lockfile soportado (salvo en dry-run), avisa por stderr con el comando a ejecutar a mano en el worktree si confías en el PR (`pnpm install --frozen-lockfile` / `npm ci`).
 
-**codegraph:** `pr` sí indexa el worktree (ver «Integración con codegraph»): es análisis estático y no ejecuta el código del PR. Si el PR trae su propio `.codegraph/` con un índice, no se indexa ni se usa.
+**Hooks de git:** `pr` ejecuta todas sus llamadas a `git` con `-c core.hooksPath=/dev/null`, así que no corre ningún hook (p. ej. `post-checkout`) al crear ni al actualizar. Con un `core.hooksPath` relativo, como el `.husky/_` de husky, los hooks se buscan dentro del worktree, donde los controla el autor del PR.
 
-**Progreso:** siempre (con o sin `--json`), `pr` escribe en stderr `th-wt: fetching origin refs/pull/<n>/head` antes del fetch del PR y, después, las líneas de `new` que le tocan: `fetching origin/<base>`, `creating worktree` e `indexing with codegraph` (nunca `applying repo config` ni `installing dependencies`). La base viene del PR: sus caracteres de control se sustituyen por espacios, como en el resumen.
+**codegraph:** al crear, indexa con `codegraph init -y`; al actualizar con `--yes` sincroniza con `codegraph sync` si ya había índice (o ejecuta `init` si no lo había); en dry-run o sin cambios no se ejecuta (ver «Integración con codegraph»). Es análisis estático y no ejecuta el código del PR.
 
-**Salida:** con `--json`, el objeto de `new` más `pr`; sin `--json`, un resumen por stderr con los caracteres de control del título y de las ramas (que escribe el autor del PR) sustituidos por espacios:
+**Flags:**
+
+| Flag | Efecto |
+|---|---|
+| `--yes` | Ejecuta la actualización si el worktree del PR ya está abierto. Al crear por primera vez se acepta sin cambios. |
+| `--json` | Escribe en stdout el objeto JSON de `pr` (ver §5). |
+
+**Progreso:** siempre (con o sin `--json`), `pr` escribe en stderr `th-wt: fetching origin refs/pull/<n>/head`, `th-wt: fetching origin/<base>` y, según el caso, `creating worktree` e `indexing with codegraph` (al crear) o `syncing codegraph index` / `indexing with codegraph` (al actualizar con `--yes`; nunca `applying repo config` ni `installing dependencies`). La base viene del PR: sus caracteres de control se sustituyen por espacios, como en el resumen.
+
+**Salida:** con `--json`, el objeto de §5 (`pr --json`). Sin `--json`, por stderr:
+
+- Dry-run de actualización (sin `--yes`): `th-wt: dry-run: would update review/pr-<n> from <old7> to <new7>[ (force push)]; pass --yes to update`
+- Head sin cambios: `th-wt: review/pr-<n> is already at the PR head <sha7>`
+- Al crear o actualizar (`--yes`, con cambio de head), el resumen con los caracteres de control del título y de las ramas sustituidos por espacios (al actualizar añade la línea `updated`):
 
 ```text
   path:      ~/.worktrees/acme/demo/pr-reviews/pr-7/code
@@ -229,16 +257,17 @@ Si `pr-reviews/pr-<n>/` ya existe con otros archivos (por ejemplo `report.md`) p
   base:      main
   deps:      skipped
   codegraph: indexed
+  updated:   1a2b3c4 -> 5d6e7f8 (force push)
 ```
-
-Para actualizar un worktree de PR cuando recibe commits nuevos, ciérralo y vuelve a abrirlo.
 
 **Errores relevantes:**
 
-- `<n>` ausente o que no es un entero positivo → código `2`.
+- `<n>` ausente o que no es un entero positivo, u opción desconocida → código `2`.
+- En modo actualización (sin llamar a `gh` ni usar la red): `HEAD` desacoplado o en otra rama, cambios en archivos versionados (sugiere `th-review restore`), o commits propios posteriores al PR / `after_pr` desconocido → código `4`.
+- La ruta o la rama ya existen sin formar el worktree de `review/pr-<n>` → código `4` (`destination already exists` / `branch already exists`).
 - Falta `gh` → código `3` (`missing dependency: gh`).
-- La ruta o la rama ya existen → código `4` (`destination already exists` / `branch already exists`).
-- `gh pr view` falla (PR inexistente, sin autenticar o sin acceso) o devuelve algo inesperado, `origin` inaccesible, el PR sin `refs/pull/<n>/head` la base ausente de `origin` o un commit traído distinto del `headRefOid` de `gh` → código `4`.
+- `gh pr view` falla (PR inexistente, sin autenticar o sin acceso) o devuelve algo inesperado, `origin` inaccesible, el PR sin `refs/pull/<n>/head`, la base ausente de `origin` o un commit traído distinto del `headRefOid` de `gh` → código `4`.
+- En actualización con `--yes`: `checkout --detach` inicial falla (p. ej. archivo sin seguimiento que se sobrescribiría) → código `4` sin cambiar nada; fallo posterior al recrear la rama → código `1`.
 
 ---
 
@@ -418,7 +447,7 @@ El acceso a la red es explícito:
 | `new` | **Siempre** | `git ls-remote --symref origin HEAD`, `git ls-remote --heads origin refs/heads/<branch>` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | No |
 | `checkout` | **Con `--remote`** y solo si la rama no existe en local (`refs/heads/<branch>`) para consultar `origin`; **además, siempre que haya lockfile**, para instalar dependencias (acceso al registro de paquetes) | `git ls-remote --heads origin refs/heads/<branch>` y `git fetch -q --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`; instalación con `pnpm` / `npm` | No |
 | `list` | **Solo con `--remote`** y si hay algún worktree bajo la raíz | `git ls-remote --symref origin HEAD`, `git fetch -q --no-tags origin +refs/heads/<default>:refs/remotes/origin/<default>` y `gh pr list -R <owner>/<repo> --state all --limit <pr_limit> ...` | Sí (con `--remote`) |
-| `pr` | **Siempre** | `gh pr view <n> -R <owner>/<repo> --json number,title,headRefName,baseRefName,headRefOid`, `git fetch -q --no-tags origin refs/pull/<n>/head` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | Sí |
+| `pr` | **Siempre** (también en dry-run de actualización, tras superar las comprobaciones locales) | `gh pr view <n> -R <owner>/<repo> --json number,title,headRefName,baseRefName,headRefOid`, `git fetch -q --no-tags origin refs/pull/<n>/head` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | Sí |
 | `close` | **Solo con `--remote`** y si la rama o ruta tiene worktree bajo la raíz | Igual que `list --remote`, pero filtrando en `gh pr list` con `--limit 1000 --head <branch>` | Sí (con `--remote`) |
 | `link` | **Nunca** | Ninguna: no usa la red, no instala dependencias y no ejecuta `codegraph` | No |
 
@@ -465,11 +494,11 @@ Límites conocidos:
 
 | Código | Significado | Causas típicas por subcomando |
 |---|---|---|
-| `0` | OK | **Todos:** `-h` / `--help`.<br>**`new` / `checkout` / `pr`:** worktree creado.<br>**`link`:** enlaces creados, o nada que enlazar (también sin `.conf`).<br>**`list`:** listado completado (haya o no worktrees).<br>**`close`:** plan mostrado (sin `--yes`, incluso si está bloqueado) o worktree eliminado (con `--yes`, se haya borrado o conservado la rama). |
-| `1` | Error de ejecución | **Todos:** falla `git worktree list` (`git worktree list failed`), al comprobar la raíz de worktrees o en cualquier lectura posterior; no se borra ni se crea nada.<br>**`new` / `checkout`:** falla `git worktree add` tras superar las validaciones previas (conflicto de refs como `conf` con `conf/x` o permisos de escritura en `~/.worktrees`), o falla el enlace de una entrada ya validada del `.conf` (se deshace la creación).<br>**`link`:** falla un `ln` tras validar (`cannot link <ruta> in <destino>`; los enlaces ya creados se quedan). |
+| `0` | OK | **Todos:** `-h` / `--help`.<br>**`new` / `checkout`:** worktree creado.<br>**`pr`:** worktree creado, actualizado (`--yes`), plan de actualización en dry-run (sin `--yes`) o worktree ya al día.<br>**`link`:** enlaces creados, o nada que enlazar (también sin `.conf`).<br>**`list`:** listado completado (haya o no worktrees).<br>**`close`:** plan mostrado (sin `--yes`, incluso si está bloqueado) o worktree eliminado (con `--yes`, se haya borrado o conservado la rama). |
+| `1` | Error de ejecución | **Todos:** falla `git worktree list` (`git worktree list failed`), al comprobar la raíz de worktrees o en cualquier lectura posterior; no se borra ni se crea nada.<br>**`new` / `checkout`:** falla `git worktree add` tras superar las validaciones previas (conflicto de refs como `conf` con `conf/x` o permisos de escritura en `~/.worktrees`), o falla el enlace de una entrada ya validada del `.conf` (se deshace la creación).<br>**`pr --yes`:** falla un paso posterior al `checkout --detach` inicial al recrear `review/pr-<n>`.<br>**`link`:** falla un `ln` tras validar (`cannot link <ruta> in <destino>`; los enlaces ya creados se quedan). |
 | `2` | Uso incorrecto | **Todos:** sin subcomando, subcomando desconocido, opción desconocida o argumento posicional inesperado.<br>**`new`:** falta `<branch>`, opción antes de `<branch>`, `--base` vacío o sin argumento, `<branch>` es `HEAD` o formato inválido de `<branch>` / `--base` (p. ej. `main~1`, `bad..name`).<br>**`checkout`:** falta `<branch>`, opción antes de `<branch>`, `<branch>` es `HEAD` o formato de rama inválido.<br>**`new` / `checkout`:** además, una rama cuyo nombre normalizado es `pr-reviews`.<br>**`pr`:** `<n>` ausente o que no es un entero positivo sin ceros a la izquierda.<br>**`close`:** falta `<branch\|path>`, más de un argumento posicional, formato de rama inválido o `--remote` con un worktree bajo la raíz con `HEAD` desacoplado.<br>**`link`:** falta `<branch>`, opción antes de `<branch>`, `<branch>` es `HEAD` o formato de rama inválido. |
 | `3` | Dependencia faltante | **Todos:** falta `git` o `jq` en `PATH`.<br>**`pr` / `list --remote` / `close --remote`:** falta `gh` en `PATH` (en `list --remote` y `close --remote`, solo si hay un worktree que consultar). |
-| `4` | Precondición no cumplida | **Todos:** fuera de un repositorio git, sin remote `origin` o URL de `origin` con formato no soportado, o configuración inválida (archivo `config` o variables de entorno; ver «Configuración»).<br>**`new`:** destino ya existente, la rama ya existe en local o en `origin`, `origin` inaccesible, `origin` sin rama por defecto (sin `--base`), o `--base` no existe en `origin` / falla el fetch.<br>**`checkout`:** destino ya existente, rama ya abierta, en rebase o en bisect en el checkout principal o en otro worktree, rama inexistente en local y en `refs/remotes/origin/<branch>` (sin `--remote`), o con `--remote` `origin` inaccesible / rama inexistente en `origin` / fallo de fetch.<br>**`new` / `checkout`:** además, una entrada inválida del `.conf` de la organización o del repo (`th-wt: <conf>:<línea>: <motivo>`; se deshace la creación).<br>**`pr`:** la ruta `pr-reviews/pr-<n>/code` o la rama `review/pr-<n>` ya existen, `gh pr view` falla o devuelve algo inesperado, o falla un fetch de `origin` (PR sin `refs/pull/<n>/head`, `origin` inaccesible, base ausente), o el commit traído no es el `headRefOid` de `gh`.<br>**`list --remote`:** si hay worktrees bajo la raíz: `origin` inaccesible, `origin` sin rama por defecto, fallo del fetch, fallo de `gh pr list` (sin autenticar o sin acceso) o salida JSON inesperada de `gh`.<br>**`close`:** `.conf` de la organización o del repo inválido (`th-wt: <conf>:<línea>: <motivo>`, incluida una entrada `link` (no `link?`) cuya ruta ya no existe en el checkout principal, o una entrada `link`/`link?` cuyo origen en el checkout principal es inválido; también con `--remote`, antes de usar la red, sin borrar nada), la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o no existe / es huérfana), o la ruta no tiene worktree bajo esa raíz (`no worktree at <ruta> under <root>`), errores de `--remote` (igual que `list --remote`), o con `--yes`: ejecutado desde dentro del worktree a cerrar, bloqueado por `git worktree lock` (incluso con `--force`), o sin `--force` por cambios sin commitear / commits sin push (o commits solo en el `HEAD` desacoplado; en un worktree de PR, commits propios posteriores al PR o desconocidos) / `git status` ilegible, o fallo de `git worktree remove` (p. ej. worktree con submódulos).<br>**`link`:** `<branch>` es `review/pr-*` o su worktree está bajo `pr-reviews/`, la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o solo está abierta en el checkout principal), el directorio del worktree ya no existe, una entrada inválida del `.conf` (`th-wt: <conf>:<línea>: <motivo>`; no se crea ningún enlace y el worktree se conserva) o una ruta ya ocupada en el worktree (`already exists in the worktree`). |
+| `4` | Precondición no cumplida | **Todos:** fuera de un repositorio git, sin remote `origin` o URL de `origin` con formato no soportado, o configuración inválida (archivo `config` o variables de entorno; ver «Configuración»).<br>**`new`:** destino ya existente, la rama ya existe en local o en `origin`, `origin` inaccesible, `origin` sin rama por defecto (sin `--base`), o `--base` no existe en `origin` / falla el fetch.<br>**`checkout`:** destino ya existente, rama ya abierta, en rebase o en bisect en el checkout principal o en otro worktree, rama inexistente en local y en `refs/remotes/origin/<branch>` (sin `--remote`), o con `--remote` `origin` inaccesible / rama inexistente en `origin` / fallo de fetch.<br>**`new` / `checkout`:** además, una entrada inválida del `.conf` de la organización o del repo (`th-wt: <conf>:<línea>: <motivo>`; se deshace la creación).<br>**`pr`:** la ruta `pr-reviews/pr-<n>/code` o la rama `review/pr-<n>` ya existen sin formar el worktree del PR, o en modo actualización por `HEAD` desacoplado / otra rama, cambios en archivos versionados, commits propios posteriores al PR (o `after_pr` desconocido en el reflog) o fallo en el `checkout --detach` inicial; `gh pr view` falla o devuelve algo inesperado, falla un fetch de `origin` (PR sin `refs/pull/<n>/head`, `origin` inaccesible, base ausente), o el commit traído no es el `headRefOid` de `gh`.<br>**`list --remote`:** si hay worktrees bajo la raíz: `origin` inaccesible, `origin` sin rama por defecto, fallo del fetch, fallo de `gh pr list` (sin autenticar o sin acceso) o salida JSON inesperada de `gh`.<br>**`close`:** `.conf` de la organización o del repo inválido (`th-wt: <conf>:<línea>: <motivo>`, incluida una entrada `link` (no `link?`) cuya ruta ya no existe en el checkout principal, o una entrada `link`/`link?` cuyo origen en el checkout principal es inválido; también con `--remote`, antes de usar la red, sin borrar nada), la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o no existe / es huérfana), o la ruta no tiene worktree bajo esa raíz (`no worktree at <ruta> under <root>`), errores de `--remote` (igual que `list --remote`), o con `--yes`: ejecutado desde dentro del worktree a cerrar, bloqueado por `git worktree lock` (incluso con `--force`), o sin `--force` por cambios sin commitear / commits sin push (o commits solo en el `HEAD` desacoplado; en un worktree de PR, commits propios posteriores al PR o desconocidos) / `git status` ilegible, o fallo de `git worktree remove` (p. ej. worktree con submódulos).<br>**`link`:** `<branch>` es `review/pr-*` o su worktree está bajo `pr-reviews/`, la rama no tiene worktree bajo `~/.worktrees/<owner>/<repo>/` (o solo está abierta en el checkout principal), el directorio del worktree ya no existe, una entrada inválida del `.conf` (`th-wt: <conf>:<línea>: <motivo>`; no se crea ningún enlace y el worktree se conserva) o una ruta ya ocupada en el worktree (`already exists in the worktree`). |
 
 ---
 
@@ -600,11 +629,11 @@ Después de las dependencias, con `TH_CODEGRAPH=auto` y `codegraph` en `PATH`, `
 - `init` falla: se conserva el worktree, sale con `0`, `codegraph: false` y stderr avisa `th-wt: warning: codegraph init failed in <ruta>; run 'codegraph init -y' there manually`.
 - En un repo grande `init` puede tardar minutos: quien invoque `new`, `checkout` o `pr` debe usar un timeout largo. Si se corta, el worktree ya existe: ejecuta `codegraph init -y` a mano dentro de él.
 - `list` y `close` ignoran lo que genera codegraph (el directorio `.codegraph/` sin seguimiento y sus archivos ignorados) al calcular `dirty` y `ignored`, así que un worktree indexado sale limpio. Si el repo versiona archivos bajo `.codegraph/`, los cambios en ellos sí cuentan como `dirty`. `th-wt` no toca el `.gitignore` propio de codegraph (`.codegraph/.gitignore`): un `git status` manual muestra `?? .codegraph/` salvo que agregues `.codegraph/` a tu gitignore global (`git config --global core.excludesFile`).
-- `close --yes` borra el índice (ver `close`, punto 5). Solo se indexa al crear el worktree: los que ya existen no se indexan ni se reindexan.
+- `close --yes` borra el índice (ver `close`, punto 5). `new`, `checkout` y `link` no reindexan worktrees existentes; solo `pr --yes` al actualizar un worktree de PR ejecuta `codegraph sync <ruta del worktree>` (con las mismas variables de entorno, stdin y salida a stderr que `init`, progreso `th-wt: syncing codegraph index`; si falla, solo avisa y sale `0` con `codegraph: false`), siempre que `.codegraph` sea un directorio real (no symlink) con un `codegraph.db` y git versione dentro, como mucho, un `.gitignore` regular. En cualquier otro caso aplica las reglas de la creación: `init` si no hay `.codegraph` o solo tiene un `.gitignore` regular, y si no, el aviso `already exists; not indexed`. En dry-run o sin cambios de head no se ejecuta `codegraph`.
 
 ### `pr --json`
 
-El objeto de `new --json` más `pr`:
+El objeto de `new --json` más `pr`, `updated` y `dry_run`:
 
 | Campo | Tipo | Descripción |
 |---|---|---|
@@ -613,8 +642,10 @@ El objeto de `new --json` más `pr`:
 | `repo` | `string` | `<owner>/<repo>` derivado de `origin`. |
 | `linked` | `string[]` | Siempre `[]`: `pr` no aplica el `.conf`. |
 | `deps` | `string` | Igual que en `new --json` (en `pr`, siempre `"skipped"`). |
-| `codegraph` | `boolean` | Igual que en `new --json` (`pr` sí indexa). |
+| `codegraph` | `boolean` | `true` si indexó (`init`) o sincronizó (`sync`); `false` en dry-run, si el head no cambió, o si no aplicó/falló. |
 | `pr` | `object` | `{number, title, head, base}`: número, título, rama del PR (`head`) y su base. |
+| `updated` | `object \| null` | `{from, to, forced}` en modo actualización (SHAs completos de `from` y `to`, `forced: true` si hubo force push; con el head sin cambios, `from == to` y `forced: false`). `null` al crear el worktree. |
+| `dry_run` | `boolean` | `true` en dry-run de actualización (sin `--yes`); `false` al crear o con `--yes`. |
 
 ### `list --json` y `list --remote --json`
 

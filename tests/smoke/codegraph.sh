@@ -201,3 +201,52 @@ dest="$HOME/.worktrees/acme/demo/feature-cg-link"
 [ "$(jq -r .codegraph <<<"$out")" = false ] || fail "$name: salida=[$out]"
 grep -qxF "th-wt: warning: .codegraph already exists in $dest; not indexed" "$TMP/link.err" || fail "$name: aviso incorrecto: [$(cat "$TMP/link.err")]"
 pass "$name"
+
+name="pr <n> --yes sobre un worktree con índice del kit ejecuta codegraph sync (no init) con las mismas variables de entorno y devuelve codegraph: true"
+dest42="$HOME/.worktrees/acme/demo/pr-reviews/pr-42/code"
+old42="$(git -C "$dest42" rev-parse HEAD)"
+new42="$(git -C "$TMP/origin.git" commit-tree -p "$old42" -m "PR 42 v2" "$old42^{tree}")"
+git -C "$TMP/origin.git" update-ref refs/pull/42/head "$new42"
+jq -n --arg o "$new42" '{number: 42, title: "PR de prueba", headRefName: "x", baseRefName: "main", headRefOid: $o}' > "$TMP/gh.json"
+: > "$TMP/cg.calls"
+: > "$TMP/cg.env"
+rm -f "$TMP/cg.stdin"
+out="$(cd "$TMP/repo" && echo "texto del llamador" | CODEGRAPH_NO_WATCH=1 CODEGRAPH_DIR=.cg FAKE_CG_OUT=1 FAKE_CG_STDIN=1 "$WT" pr 42 --yes --json 2>"$TMP/cgsync.err")" || fail "$name: th-wt pr --yes falló: [$(cat "$TMP/cgsync.err")]"
+[ "$(cat "$TMP/cg.calls")" = "sync $dest42" ] || fail "$name: llamadas=[$(cat "$TMP/cg.calls")]"
+[ "$(cat "$TMP/cg.stdin")" = "stdin=[]" ] || fail "$name: codegraph leyó [$(cat "$TMP/cg.stdin")]"
+[ "$(cat "$TMP/cg.env")" = "0 1 [] []" ] || fail "$name: env=[$(cat "$TMP/cg.env")]"
+grep -q "junk de codegraph en stdout" "$TMP/cgsync.err" || fail "$name: la salida de codegraph no llegó a stderr: [$(cat "$TMP/cgsync.err")]"
+grep -qxF "th-wt: syncing codegraph index" "$TMP/cgsync.err" || fail "$name: falta línea de progreso: [$(cat "$TMP/cgsync.err")]"
+[ "$(jq -r .codegraph <<<"$out")" = true ] || fail "$name: stdout=[$out]"
+pass "$name"
+
+# Mueve el PR $1 a un commit hijo de su head con el árbol $2 y lo anota en el gh falso.
+advance_pr() {
+  local oid
+  oid="$(git -C "$TMP/origin.git" commit-tree -p "refs/pull/$1/head" -m "PR $1 avanza" "$2^{tree}")"
+  git -C "$TMP/origin.git" update-ref "refs/pull/$1/head" "$oid"
+  jq -n --argjson n "$1" --arg o "$oid" '{number: $n, title: "PR de prueba", headRefName: "x", baseRefName: "main", headRefOid: $o}' > "$TMP/gh.json"
+}
+
+name="pr <n> --yes con solo .codegraph/.gitignore versionado ejecuta codegraph sync si hay índice, e init si falta codegraph.db"
+dest44="$HOME/.worktrees/acme/demo/pr-reviews/pr-44/code"
+git -C "$dest44" checkout -q -- .codegraph/.gitignore # el init falso lo reescribe; el real respeta el versionado
+for want in "sync $dest44" "init -y $dest44"; do
+  case "$want" in init*) rm "$dest44/.codegraph/codegraph.db" ;; esac
+  advance_pr 44 refs/heads/gi-only
+  : > "$TMP/cg.calls"
+  out="$(cd "$TMP/repo" && "$WT" pr 44 --yes --json 2>"$TMP/gisync.err")" || fail "$name: th-wt pr --yes falló: [$(cat "$TMP/gisync.err")]"
+  [ "$(cat "$TMP/cg.calls")" = "$want" ] || fail "$name: esperado [$want], llamadas=[$(cat "$TMP/cg.calls")]"
+  [ "$(jq -r .codegraph <<<"$out")" = true ] || fail "$name: salida=[$out]"
+  ! grep -q "already exists" "$TMP/gisync.err" || fail "$name: aviso inesperado: [$(cat "$TMP/gisync.err")]"
+done
+pass "$name"
+
+name="pr <n> --yes no usa el .codegraph/codegraph.db que trae el PR al actualizar: avisa y devuelve codegraph: false"
+advance_pr 42 refs/heads/crafted
+: > "$TMP/cg.calls"
+out="$(cd "$TMP/repo" && "$WT" pr 42 --yes --json 2>"$TMP/cgcrafted.err")" || fail "$name: th-wt pr --yes falló: [$(cat "$TMP/cgcrafted.err")]"
+[ ! -s "$TMP/cg.calls" ] || fail "$name: llamadas=[$(cat "$TMP/cg.calls")]"
+grep -qxF "th-wt: warning: .codegraph already exists in $dest42; not indexed" "$TMP/cgcrafted.err" || fail "$name: aviso incorrecto: [$(cat "$TMP/cgcrafted.err")]"
+[ "$(jq -r .codegraph <<<"$out")" = false ] || fail "$name: salida=[$out]"
+pass "$name"
