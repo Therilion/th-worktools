@@ -32,24 +32,37 @@ Las convenciones son las de [`constitucion.md`](constitucion.md) y [`AGENTS.md`]
 
 ## 3. Historias (backlog v0.3.2)
 
-Orden recomendado: primero el ciclo de re-revisión (1 y 2), luego los resultados (3 y 4) y al final lo pequeño (5 y 6). La 2 depende de la 1: reutiliza la comparación de diffs.
+Orden recomendado: primero el ciclo de re-revisión (1a, 1b y 2), luego los resultados (3 y 4) y al final lo pequeño (5 y 6). La 2 depende de la 1b: reutiliza la comparación de diffs.
 
 ### Historia 1 — Re-revisión sin recrear el worktree (~5 h)
 
+Dividida en dos al empezarla: la 1a cambia `th-wt` y la 1b, `th-review` y su skill.
+
+#### Historia 1a — Actualizar el worktree en su sitio (mergeada, PR #67)
+
 `feat: update PR worktrees in place for re-reviews`
 
-- Hoy `th-wt pr <n>` sale con `4` si el worktree ya existe (`destination already exists`, `pr.sh`). Con un worktree `review/pr-<n>` abierto, en vez de eso trae el head nuevo del PR y lo actualiza en el sitio. Conserva `node_modules`, `dist` y `.nx`. Dry-run por defecto, `--yes` para ejecutar, como hoy.
-- Se niega (`4`) si hay mutaciones manuales sin restaurar o cambios locales en archivos versionados.
-- `th-review start` informa si el diff del PR es idéntico al de la revisión anterior (solo avanzó la base), para que el `SKILL.md` no repita `test` ni `mutate` en ese caso. Clave nueva en el JSON.
-- Actualizar `docs/th-worktree.md`, `docs/th-pr-review.md` y los dos `SKILL.md`.
-- Tests: reabrir con commits nuevos, con force push, con mutación pendiente (rechazado) y un merge de la base con el diff idéntico.
+- Antes, `th-wt pr <n>` salía con `4` si el worktree ya existía (`destination already exists`, `pr.sh`). Con un worktree `review/pr-<n>` abierto, ahora trae el head nuevo del PR y lo actualiza en el sitio. Conserva `node_modules`, `dist` y `.nx`. Dry-run por defecto, `--yes` para ejecutar. El JSON añade `updated: {from, to, forced}` y `dry_run`.
+- Se niega (`4`) si hay mutaciones manuales sin restaurar, cambios locales en archivos versionados o commits propios posteriores al PR.
+- Force push: resuelto en §5.
+
+#### Historia 1b — Saber si el diff del PR cambió
+
+`feat(th-pr-review): report whether the PR diff changed in start`
+
+- `th-review start` informa si el diff del PR es idéntico al de la revisión anterior (solo avanzó la base), para que el `SKILL.md` no repita `test` ni `mutate` en ese caso. Clave nueva en el JSON: `same_diff` (`true`, `false` o `null` si no hay revisión anterior o falta algún commit). `start` sigue sin usar la red.
+- «Idéntico» compara los archivos exactos que aporta el PR, antes y después. Si la base cambió un archivo que el PR también toca, cuenta como distinto.
+- Los resultados anteriores solo se reutilizan si terminaron en verde; si no, se repiten.
+- El `SKILL.md` de `th-pr-review` pasa de `close` + `pr` a la actualización en el sitio de la 1a.
+- Actualizar `docs/th-pr-review.md` (flujo habitual y `start`) y el `SKILL.md` de `th-pr-review`.
+- Tests: merge de la base y rebase con el diff idéntico, diff distinto, base que toca un archivo del PR, sin revisión anterior y commit viejo ausente.
 
 ### Historia 2 — `publish` con el head movido (~3 h)
 
 `fix(th-pr-review): handle a moved PR head in publish`
 
 - Reproducir el `422` de `publish --yes` cuando la base se mergeó en el PR después de `draft`.
-- Si el diff del PR es idéntico (historia 1), publicar contra el head nuevo. Si no lo es, salir con un mensaje que pida `th-review start` en vez del `422` de GitHub.
+- Si el diff del PR es idéntico (historia 1b), publicar contra el head nuevo. Si no lo es, salir con un mensaje que pida `th-review start` en vez del `422` de GitHub.
 - Tests: el `gh` falso del smoke con el head cambiado, con diff idéntico y distinto.
 
 ### Historia 3 — Resultados legibles en `test` y `mutate` (~4 h)
@@ -96,7 +109,8 @@ Orden recomendado: primero el ciclo de re-revisión (1 y 2), luego los resultado
 
 ## 5. Por verificar al empezar
 
-- **Historia 1:** cómo actualizar el worktree ante un force push (`reset --keep` o volver a crear la rama local) sin perder los archivos que `th-wt close` conserva (`kept`) ni romper `state.json`.
+- **Historia 1a (resuelto):** ante un force push no se usa `reset --keep`: se recrea la rama local `review/pr-<n>` en el head nuevo (`checkout --detach`, borrar la rama y volver a crearla). `th-review restore` y `th-wt close` leen la entrada `branch: Created` más antigua del reflog de la rama, y un reset la dejaría en el commit inicial. Se conservan los archivos ignorados y los de `pr-reviews/pr-<n>/`, incluido `state.json`. Detalle en [`th-worktree.md`](th-worktree.md) (`pr`).
+- **Historia 1b:** tras un force push, el head viejo solo queda en el reflog de `HEAD` del worktree y git puede acabar borrándolo: `start` tiene que funcionar también sin ese commit.
 - **Historia 2:** la causa exacta del `422`: el `commit_id` viejo del cuerpo de la review (`publish.sh`) o una review pendiente previa.
 - **Historia 3:** qué imprime Nx por proyecto en la versión del repo del trabajo (resumen final o líneas por tarea), para no depender de colores ni de la terminal.
 
@@ -104,7 +118,7 @@ Orden recomendado: primero el ciclo de re-revisión (1 y 2), luego los resultado
 
 ## 6. Definition of Done — v0.3.2
 
-- [ ] Las 6 historias mergeadas en `main` con squash y título en Conventional Commits.
+- [ ] Las 7 historias (1a, 1b y 2 a 6) mergeadas en `main` con squash y título en Conventional Commits.
 - [ ] En cada historia: `shellcheck` (0.9.0 en CI), `tests/lint-skills.sh` y `tests/smoke.sh` en verde, en macOS y Ubuntu.
 - [ ] `docs/th-worktree.md`, `docs/th-pr-review.md` y los `SKILL.md` afectados actualizados en la misma historia.
 - [ ] Cada idea implementada, borrada de `docs/ideas.md` (las de §4 ya están allí).

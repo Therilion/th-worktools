@@ -139,8 +139,9 @@ run_review "$PR_CODE" start --json
 printf '%s' "$out" | jq -e '
   .revision == 1
   and .rotated == false
+  and has("same_diff") and .same_diff == null
   and .previous == null
-  and (keys | sort == ["previous","revision","rotated"])
+  and (keys | sort == ["previous","revision","rotated","same_diff"])
 ' >/dev/null || fail "$name: JSON=[$out]"
 jq -e '
   .pr == 3
@@ -308,6 +309,7 @@ run_review "$PR_CODE" start --base main --json
 printf '%s' "$out" | jq -e --arg head "$head7_1" '
   .revision == 2
   and .rotated == true
+  and .same_diff == false
   and .previous.revision == 1
   and .previous.head_sha == $head
   and .previous.published == false
@@ -338,6 +340,7 @@ run_review "$PR_CODE" start --base main --json
 printf '%s' "$out" | jq -e --arg b "$base8_old" '
   .revision == 2
   and .rotated == true
+  and .same_diff == true
   and .previous.revision == 1
   and .previous.base_sha == $b
 ' >/dev/null || fail "$name: JSON=[$out]"
@@ -664,4 +667,137 @@ run_review "$PR_CODE" start --base main
 [ "$rc" = 0 ] || fail "$name: sin cambios 2: exit=$rc: [$err]"
 [ -z "$out" ] || fail "$name: sin cambios 2 stdout=[$out]"
 [ "$err" = "th-review: revision 2 (unchanged)" ] || fail "$name: sin cambios 2 stderr=[$err]"
+pass "$name"
+
+name="same_diff true tras mergear la base que avanza en otro archivo"
+setup_pr_worktree 17
+printf 'pr 17\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "pr 17"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+
+printf 'base 17\n' > "$PR_REPO/otro.txt"
+git -C "$PR_REPO" add otro.txt
+git -C "$PR_REPO" commit -q -m "base otro"
+git -C "$PR_CODE" update-ref refs/remotes/origin/main "$(git -C "$PR_REPO" rev-parse HEAD)"
+git -C "$PR_CODE" merge -q --no-edit refs/remotes/origin/main
+
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+[ -z "$err" ] || fail "$name: start: stderr=[$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == true and .same_diff == true' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+name="same_diff true tras rebase sobre la base que avanza en otro archivo"
+setup_pr_worktree 18
+printf 'pr 18\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "pr 18"
+head18_old="$(git -C "$PR_CODE" rev-parse HEAD)"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+
+printf 'base 18\n' > "$PR_REPO/otro.txt"
+git -C "$PR_REPO" add otro.txt
+git -C "$PR_REPO" commit -q -m "base otro"
+git -C "$PR_CODE" update-ref refs/remotes/origin/main "$(git -C "$PR_REPO" rev-parse HEAD)"
+git -C "$PR_CODE" rebase -q refs/remotes/origin/main
+! git -C "$PR_CODE" merge-base --is-ancestor "$head18_old" HEAD || fail "$name: head viejo sigue siendo ancestro"
+
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+[ -z "$err" ] || fail "$name: start: stderr=[$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == true and .same_diff == true' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+name="same_diff false cuando la base cambia otra zona de un archivo que el PR también toca y se mergea"
+setup_pr_worktree 19
+printf 'linea 1 pr\nlinea 2\nlinea 3\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "pr 19"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+
+printf 'linea 1\nlinea 2\nlinea 3 base\n' > "$PR_REPO/app.txt"
+git -C "$PR_REPO" commit -q -am "base app"
+git -C "$PR_CODE" update-ref refs/remotes/origin/main "$(git -C "$PR_REPO" rev-parse HEAD)"
+git -C "$PR_CODE" merge -q --no-edit refs/remotes/origin/main
+
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+[ -z "$err" ] || fail "$name: start: stderr=[$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == true and .same_diff == false' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+name="same_diff null cuando falta un commit anterior en local, exit 0, stderr vacío y sin llamar a gh"
+setup_pr_worktree 20
+printf 'v1\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v1"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+printf 'v2\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v2"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start rotar: [$err]"
+
+jq '.history[0].head_sha = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"' "$PR_DIR/state.json" > "$TMP/st20.tmp"
+mv -f "$TMP/st20.tmp" "$PR_DIR/state.json"
+rm -f "$TMP/gh.calls"
+
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+[ -z "$err" ] || fail "$name: start: stderr=[$err]"
+[ ! -e "$TMP/gh.calls" ] || fail "$name: llamó a gh"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == false and has("same_diff") and .same_diff == null' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+name="repetir start sin rotar da el mismo same_diff (true y false)"
+setup_pr_worktree 21
+printf 'v1\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v1"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft 1: [$err]"
+printf 'base 21\n' > "$PR_REPO/otro.txt"
+git -C "$PR_REPO" add otro.txt
+git -C "$PR_REPO" commit -q -m "base otro"
+git -C "$PR_CODE" update-ref refs/remotes/origin/main "$(git -C "$PR_REPO" rev-parse HEAD)"
+
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start 2: [$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == true and .same_diff == true' >/dev/null || fail "$name: start 2 JSON=[$out]"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start 2 repeat: [$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .rotated == false and .same_diff == true' >/dev/null || fail "$name: start 2 repeat JSON=[$out]"
+
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 2.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft 2: [$err]"
+printf 'v2\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v2"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start 3: [$err]"
+printf '%s' "$out" | jq -e '.revision == 3 and .rotated == true and .same_diff == false' >/dev/null || fail "$name: start 3 JSON=[$out]"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start 3 repeat: [$err]"
+printf '%s' "$out" | jq -e '.revision == 3 and .rotated == false and .same_diff == false' >/dev/null || fail "$name: start 3 repeat JSON=[$out]"
+pass "$name"
+
+name="same_diff false cuando el PR mueve un submódulo con ignore = all en .gitmodules"
+setup_pr_worktree 22
+printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' > "$PR_CODE/.gitmodules"
+git -C "$PR_CODE" add .gitmodules
+git -C "$PR_CODE" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+git -C "$PR_CODE" commit -q -m "sub 1"
+mkdir -p "$PR_CODE/sub"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+git -C "$PR_CODE" update-index --cacheinfo 160000,2222222222222222222222222222222222222222,sub
+git -C "$PR_CODE" commit -q -m "sub 2"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+printf '%s' "$out" | jq -e '.revision == 2 and .same_diff == false' >/dev/null || fail "$name: JSON=[$out]"
 pass "$name"
