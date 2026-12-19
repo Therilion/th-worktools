@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/Therilion/th-worktools/compare/v0.3.1...v0.3.2) (2026-12-19)
+
+
+### Features
+
+* update PR worktrees in place for re-reviews ([#67](https://github.com/Therilion/th-worktools/issues/67)) ([2b25ef8](https://github.com/Therilion/th-worktools/commit/2b25ef88f82486c785492a0ba332a3de5003cafd))
+
 ## [0.3.1](https://github.com/Therilion/th-worktools/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
