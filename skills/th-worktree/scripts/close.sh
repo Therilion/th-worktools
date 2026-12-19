@@ -11,29 +11,12 @@ pr_dir_names() {
   return 0
 }
 
-# Prints the commit branch $1 was created at (its oldest reflog entry); nothing without a reflog, or if expiry dropped the creation entry (the oldest left is then a later commit).
-branch_creation_oid() { git reflog show --format='%H %gs' "refs/heads/$1" 2>/dev/null | tail -1 | awk '$2 == "branch:" && $3 == "Created" { print $1 }'; }
-
 # True if branch $1 is review/pr-<n> and $2 is the PR worktree path for that same <n> under root $3.
 is_pr_worktree() {
   local n="${1#review/pr-}"
   [ "$n" != "$1" ] || return 1
   case "$n" in ""|*[!0-9]*|0*) return 1 ;; esac
   [ "$2" = "${3}pr-reviews/pr-$n/code" ]
-}
-
-# Prints "<head_oid>\t<branch>" (branch empty if detached) for the worktree at resolved path $1 in porcelain $2 (default $wt_porcelain); nothing if none.
-# Kept out of $(...): bash 3.2 mis-parses case inside command substitution.
-worktree_at_path() {
-  local target="$1" src="${2:-$wt_porcelain}" wt_path="" head="" line
-  while IFS= read -r line; do
-    case "$line" in
-      "worktree "*) wt_path="${line#worktree }"; head="" ;;
-      "HEAD "*) head="${line#HEAD }" ;;
-      "branch "*) [ "$wt_path" != "$target" ] || printf '%s\t%s\n' "$head" "${line#branch refs/heads/}" ;;
-      detached) [ "$wt_path" != "$target" ] || printf '%s\t\n' "$head" ;;
-    esac
-  done <<<"$src"
 }
 
 # Sets $keep_match to the first keep pattern in conf_keep matching branch $1; returns 1 if none.

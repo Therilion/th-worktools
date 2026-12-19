@@ -107,7 +107,7 @@ Crea, abre, lista y cierra git worktrees en `~/.worktrees/<owner>/<repo>/<rama>`
 | --- | --- |
 | `new <branch> [--base <branch>] [--json]` | Worktree con una rama nueva |
 | `checkout <branch> [--remote] [--json]` | Worktree de una rama existente, local o de `origin` (`--remote` la trae) |
-| `pr <n> [--json]` | Worktree de un PR de GitHub (también de un fork) en `pr-reviews/pr-<n>/code`, en la rama `review/pr-<n>` |
+| `pr <n> [--yes] [--json]` | Worktree de un PR de GitHub (también de un fork) en `pr-reviews/pr-<n>/code`, en la rama `review/pr-<n>`; si ya está abierto, muestra o aplica (`--yes`) su actualización al head nuevo |
 | `list [--remote] [--json]` | Worktrees del repo actual, con su estado (`--remote` consulta `origin` y los PRs de GitHub) |
 | `close <branch\|path> [--remote] [--yes] [--force] [--json]` | Cierra el worktree por rama o por ruta (también con `HEAD` desacoplado); requiere `--yes`. Para un PR: `close review/pr-<n>` |
 | `link <branch> [--json]` | Re-aplica el `.conf` a un worktree ya abierto: crea los enlaces que faltan |

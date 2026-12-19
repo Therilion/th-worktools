@@ -137,7 +137,7 @@ expect_usage_lines() { # <línea 1> <línea 2> <args...>
 expect_usage_lines "th-wt: missing <branch>" "Usage: th-wt new <branch> [--base <branch>] [--json] (see th-wt new --help)" new
 expect_usage_lines "th-wt: unknown option: --bogus" "Usage: th-wt checkout <branch> [--remote] [--json] (see th-wt checkout --help)" checkout feature/x --bogus
 expect_usage_lines "th-wt: unexpected argument: extra" "Usage: th-wt list [--remote] [--json] (see th-wt list --help)" list extra
-expect_usage_lines "th-wt: <n> must be a positive integer without leading zeros: (missing)" "Usage: th-wt pr <n> [--json] (see th-wt pr --help)" pr
+expect_usage_lines "th-wt: <n> must be a positive integer without leading zeros: (missing)" "Usage: th-wt pr <n> [--yes] [--json] (see th-wt pr --help)" pr
 expect_usage_lines "th-wt: missing <branch> or <path>" "Usage: th-wt close <branch|path> [--remote] [--yes] [--force] [--json] (see th-wt close --help)" close
 expect_usage_lines "th-wt: missing <branch>" "Usage: th-wt link <branch> [--json] (see th-wt link --help)" link
 pass "$name"

@@ -168,6 +168,23 @@ has_worktree_under() {
   return 1
 }
 
+# Prints the commit branch $1 was created at (its oldest reflog entry); nothing without a reflog, or if expiry dropped the creation entry (the oldest left is then a later commit).
+branch_creation_oid() { git reflog show --format='%H %gs' "refs/heads/$1" 2>/dev/null | tail -1 | awk '$2 == "branch:" && $3 == "Created" { print $1 }'; }
+
+# Prints "<head_oid>\t<branch>" (branch empty if detached) for the worktree at resolved path $1 in porcelain $2 (default $wt_porcelain); nothing if none.
+# Kept out of $(...): bash 3.2 mis-parses case inside command substitution.
+worktree_at_path() {
+  local target="$1" src="${2:-$wt_porcelain}" wt_path="" head="" line
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt_path="${line#worktree }"; head="" ;;
+      "HEAD "*) head="${line#HEAD }" ;;
+      "branch "*) [ "$wt_path" != "$target" ] || printf '%s\t%s\n' "$head" "${line#branch refs/heads/}" ;;
+      detached) [ "$wt_path" != "$target" ] || printf '%s\t\n' "$head" ;;
+    esac
+  done <<<"$src"
+}
+
 # Prints "<rebased|bisected>\t<path>" for the first worktree, other than $3, in the middle of that on branch $1 (git lists it as detached); nothing if none. $2 is the worktree porcelain.
 branch_in_use() {
   local common dir how head path base raw
@@ -593,6 +610,20 @@ skip_pr_deps() {
   [ -z "$pm" ] || echo "th-wt: warning: dependencies not installed: PR code is untrusted; if you trust it, run '$pm ${sub[*]}' in $dest" >&2
 }
 
+# Runs codegraph subcommand $3... on worktree $1 (display name $2 for failure warnings); sets $codegraph=true on success.
+run_codegraph() {
+  local dest="$1" action="$2"
+  shift 2
+  # stdout is reserved for --json and there is no terminal to answer prompts
+  # codegraph's telemetry and update check are network access: opt-in only
+  # empty NO_WATCH: codegraph installs git hooks in the shared .git only when it is '1'; empty DIR: the kit checks .codegraph
+  if CODEGRAPH_TELEMETRY=0 CODEGRAPH_NO_UPDATE_CHECK=1 CODEGRAPH_NO_WATCH='' CODEGRAPH_DIR='' codegraph "$@" "$dest" >&2 </dev/null; then
+    codegraph=true
+  else
+    echo "th-wt: warning: codegraph $action failed in $dest; run 'codegraph $*' there manually" >&2
+  fi
+}
+
 # Indexes worktree $1 with codegraph if installed and not disabled (TH_CODEGRAPH=off); sets $codegraph. A failed init only warns: the worktree is already there.
 index_codegraph() {
   local dest="$1"
@@ -605,13 +636,22 @@ index_codegraph() {
     return 0
   fi
   echo "th-wt: indexing with codegraph (may take a few minutes)" >&2
-  # stdout is reserved for --json and there is no terminal to answer prompts
-  # codegraph's telemetry and update check are network access: opt-in only
-  # empty NO_WATCH: codegraph installs git hooks in the shared .git only when it is '1'; empty DIR: the kit checks .codegraph
-  if CODEGRAPH_TELEMETRY=0 CODEGRAPH_NO_UPDATE_CHECK=1 CODEGRAPH_NO_WATCH='' CODEGRAPH_DIR='' codegraph init -y "$dest" >&2 </dev/null; then
-    codegraph=true
+  run_codegraph "$dest" init init -y
+}
+
+# Brings worktree $1's codegraph index up to date: syncs the one the kit made; anything else (no index yet, or one that is not ours) goes through index_codegraph. Sets $codegraph.
+sync_codegraph() {
+  local dest="$1" tracked
+  codegraph=false
+  [ "$codegraph_mode" = off ] && return 0
+  command -v codegraph >/dev/null || return 0
+  # ours: a real directory where git tracks at most a regular .gitignore, so the db did not come from the PR
+  tracked="$(git -C "$dest" ls-files -- .codegraph)" || tracked=unknown
+  if [ ! -L "$dest/.codegraph" ] && [ ! -L "$dest/.codegraph/.gitignore" ] && [ -f "$dest/.codegraph/codegraph.db" ] && [ ! -L "$dest/.codegraph/codegraph.db" ] && { [ -z "$tracked" ] || [ "$tracked" = .codegraph/.gitignore ]; }; then
+    echo "th-wt: syncing codegraph index" >&2
+    run_codegraph "$dest" sync sync
   else
-    echo "th-wt: warning: codegraph init failed in $dest; run 'codegraph init -y' there manually" >&2
+    index_codegraph "$dest"
   fi
 }
 
