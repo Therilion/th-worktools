@@ -172,6 +172,7 @@ done <<'EOF'
 https://x-access-token:SECRETO123@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|SECRETO123
 https://ghp_SECRETO123@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|SECRETO123
 https://user:pa@ss@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|pa@ss
+http::https://x-access-token:SECRETO123@example.invalid/acme/demo.git|http::https://***@example.invalid/acme/demo.git|SECRETO123
 EOF
 pass "$name"
 

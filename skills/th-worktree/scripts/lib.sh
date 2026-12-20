@@ -143,7 +143,7 @@ resolve_repo() {
     *[:@]*|*//*|*/./*|*/../*) ;;
     /*/*/) url="" ;;
   esac
-  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1***@#')"
+  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([^/]*://)[^/]*@#\1***@#')"
   wt_porcelain="$(worktree_porcelain)" || exit 1
   check_root_overlap
 }

@@ -52,7 +52,7 @@ resolve_pr_worktree() {
     *[:@]*|*//*|*/./*|*/../*) ;;
     /*/*/) url="" ;;
   esac
-  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1***@#')"
+  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([^/]*://)[^/]*@#\1***@#')"
 }
 
 # Resolves $base (origin/<branch>), $base_name (<branch>), and $base_sha from $1 (or local refs/remotes/origin/HEAD).
