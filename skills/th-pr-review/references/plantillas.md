@@ -9,7 +9,8 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 
 - **Repo:** <owner/repo> · **Rama:** `<head>` → `<base>` · **Head:** `<sha corto>` · **Base:** `<sha corto>`
 - **Revisión:** #<K> · **Fecha:** <AAAA-MM-DD>
-- **Ticket:** <clave y resumen de Jira | «sin ticket» | «sin clave»>
+- **CI:** <verde | roja: <checks fallidos> | pendiente | sin checks>
+- **Ticket:** <#<n> <título> (issues de GitHub) y/o clave y resumen de Jira (o «sin ticket» si hay clave y jira falta o falla) | «sin clave» (sin clave ni issues)>
 - **Documentación consultada:** <rutas de th-ctx | «sin documentación relacionada»> (con clave y sin `ticket: true`, añade «sin documentos asociados al ticket»)
 
 ## Veredicto
