@@ -32,7 +32,7 @@ Todos los worktrees se crean bajo la raíz de worktrees (`~/.worktrees` por defe
 | `https://github.com/acme/demo` | `acme/demo` |
 | `git@gitlab.com:group/sub/repo.git` (subgrupos) | `group/sub/repo` |
 
-Si no se está en un repositorio git, si no existe el remote `origin` o si la URL tiene cualquier otro formato (`ssh://...`, puerto explícito, barra final `https://host/acme/demo/`, rutas locales, segmentos `.` o `..`, o menos de dos segmentos), el comando aborta con código `4`.
+Si no se está en un repositorio git, si no existe el remote `origin` o si la URL tiene cualquier otro formato (`ssh://...`, puerto explícito, barra final `https://host/acme/demo/`, rutas locales, segmentos `.` o `..`, o menos de dos segmentos), el comando aborta con código `4`. En el mensaje `unsupported origin URL: <url>`, la userinfo de las URLs con esquema se muestra enmascarada como `***@` (p. ej. `https://***@host/acme/demo/`) para no imprimir tokens; la forma `git@host:ruta` se muestra tal cual.
 
 ### Ejecución desde el checkout principal o desde un worktree
 

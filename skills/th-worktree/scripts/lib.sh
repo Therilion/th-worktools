@@ -138,11 +138,12 @@ resolve_repo() {
   url="$(git config --get remote.origin.url || true)"
   [ -n "$url" ] || die 4 "no 'origin' remote configured"
   repo="$(printf '%s' "$url" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
+  # supported URLs clear $url; the rest die with any <scheme>://user[:pass]@ masked
   case "/$repo/" in
-    *[:@]*|*//*|*/./*|*/../*) die 4 "unsupported origin URL: $url" ;;
-    /*/*/) ;;
-    *) die 4 "unsupported origin URL: $url" ;;
+    *[:@]*|*//*|*/./*|*/../*) ;;
+    /*/*/) url="" ;;
   esac
+  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@#\1***@#')"
   wt_porcelain="$(worktree_porcelain)" || exit 1
   check_root_overlap
 }

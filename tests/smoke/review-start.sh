@@ -836,3 +836,12 @@ else
   printf '%s' "$out" | jq -e 'has("same_diff") and .same_diff == null' >/dev/null || fail "$name: JSON=[$out]"
   pass "$name"
 fi
+
+name="origin no soportado con credenciales → exit 4 y mensaje sin el secreto"
+setup_pr_worktree 24
+git -C "$PR_CODE" remote set-url origin "https://x-access-token:SECRETO123@example.invalid/acme/demo/"
+run_review "$PR_CODE" start
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-review: unsupported origin URL: https://***@example.invalid/acme/demo/" ] || fail "$name: stderr=[$err]"
+case "$err" in *SECRETO123*) fail "$name: filtró el secreto: [$err]" ;; esac
+pass "$name"
