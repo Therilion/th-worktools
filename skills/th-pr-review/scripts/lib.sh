@@ -316,6 +316,27 @@ diff_new_hunks() {
     ' || die 1 "git diff failed"
 }
 
+# Prints the files (modes, blobs, paths) that merge-base($1, $2)..$2 changes; fails if a commit is missing.
+# GIT_NO_LAZY_FETCH: in a partial clone git would fetch the missing commit. --ignore-submodules=none: .gitmodules can hide a moved submodule.
+pr_diff_tree() {
+  local mb
+  mb="$(GIT_NO_LAZY_FETCH=1 git -C "$pr_code_dir" merge-base "$1" "$2" 2>/dev/null)" || return 1
+  GIT_NO_LAZY_FETCH=1 git -C "$pr_code_dir" diff-tree -r --raw --ignore-submodules=none "$mb" "$2" 2>/dev/null
+}
+
+# Prints true if the PR diff of base $1 and head $2 is identical to that of base $3 and head $4, false if not,
+# null if git cannot tell. A base change to a file the PR also touches counts as different.
+same_pr_diff() {
+  local old new
+  if ! old="$(pr_diff_tree "$1" "$2")" || ! new="$(pr_diff_tree "$3" "$4")"; then
+    echo null
+  elif [ "$old" = "$new" ]; then
+    echo true
+  else
+    echo false
+  fi
+}
+
 # Validates all inline comments in parsed JSON ($2) against the new-side hunks of merge-base($1, HEAD)..HEAD.
 # Exits 4 with '<path>:<line> is outside the diff; move it to the summary' on any out-of-diff line or range.
 validate_diff_lines() {

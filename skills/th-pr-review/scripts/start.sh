@@ -112,7 +112,7 @@ review_start() {
   rev_after="$(printf '%s' "$state_json" | jq -r '.current.revision')"
 
   if [ "$json" = 1 ]; then
-    local rotated_json=false prev_rev prev_report="" prev_comments=""
+    local rotated_json=false prev_rev prev_report="" prev_comments="" same_diff_json=null
     if [ "$rotated" = 1 ]; then
       rotated_json=true
     fi
@@ -124,14 +124,20 @@ review_start() {
       if [ -f "$pr_dir/comments.v${prev_rev}.md" ]; then
         prev_comments="$pr_dir/comments.v${prev_rev}.md"
       fi
+      local prev_base prev_head
+      prev_base="$(printf '%s' "$state_json" | jq -r '.history[-1].base_sha // ""')"
+      prev_head="$(printf '%s' "$state_json" | jq -r '.history[-1].head_sha // ""')"
+      same_diff_json="$(same_pr_diff "$prev_base" "$prev_head" "$base_sha" "$head_sha")"
     fi
     printf '%s' "$state_json" | jq \
       --argjson rotated "$rotated_json" \
+      --argjson same_diff "$same_diff_json" \
       --arg rep "$prev_report" \
       --arg com "$prev_comments" \
       '{
         revision: .current.revision,
         rotated: $rotated,
+        same_diff: $same_diff,
         previous: (
           if (.history | length) == 0 then null
           else (.history[-1] | {

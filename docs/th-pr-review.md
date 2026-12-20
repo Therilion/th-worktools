@@ -34,12 +34,12 @@
 
 Flujo habitual:
 
-1. Abrir el PR con `th-wt pr <n>` (o cerrar `review/pr-<n>` y volver a abrirlo si hay commits nuevos, las dos cosas desde el checkout del repo y no desde `code/`), trabajar desde `pr-reviews/pr-<n>/code` y ejecutar `th-review start --base <base> --json` (crea `state.json` o rota la revisión anterior a `report.v<K>.md` y `comments.v<K>.md` si corresponde).
+1. Abrir el PR o actualizarlo en su sitio con `th-wt pr <n>` (y `th-wt pr <n> --yes` si cambió el head, tras confirmar; después, `th-review restore` si quedaron archivos sin versionar de la revisión anterior), trabajar desde `pr-reviews/pr-<n>/code` y ejecutar `th-review start --base <base> --json` (crea `state.json` o rota la revisión anterior a `report.v<K>.md` y `comments.v<K>.md` si corresponde, y devuelve `same_diff`).
 2. Buscar la clave del ticket en `pr.head`, el título o la descripción del PR y consultar la documentación relacionada con `th-ctx index --changed --base <base> [--ticket <clave>] --json` (sin clave, se omite `--ticket` y en `report.md` se anota «sin clave»; si ningún documento sale con `ticket: true`, se anota «sin documentos asociados al ticket», sin que sea un fallo del PR).
 3. Si hay clave y `jira` (`jira-cli`, cliente opcional que ejecuta el agente y no `th-review`) está disponible en el `PATH`, consultar el ticket con `jira issue view <clave> --plain --comments 5 </dev/null` (si falta o falla, seguir sin ticket anotando «sin ticket» en `report.md`).
-4. Si el PR es del propio repo, revisar el plan con `th-review test --base <base>` y correr los tests con `th-review test --base <base> --yes` (o `--script <nombre>` si aplica).
-5. Si el PR es del propio repo, revisar el plan con `th-review mutate --base <base>` y ejecutar Stryker con `th-review mutate --base <base> --yes` (si el repo no tiene Stryker y los tests pasaron en verde con `code/` limpio, hacer mutaciones manuales con `th-review test --yes` y restaurar con `th-review restore --yes`).
-6. Escribir `../report.md` (evaluando si el diff cubre lo pedido en el ticket y la documentación, o indicando «sin clave», «sin ticket» o «sin documentos asociados al ticket» cuando corresponda) y `../comments.md`, y validar con `th-review draft --base <base>`.
+4. Si el PR es del propio repo: si `same_diff` es `true`, el `Head` de `previous.report` corresponde a `previous.head_sha` (`draft` puede haberse repetido sobre otro head sin repetir los tests) y sus «Pruebas realizadas» muestran que `test` terminó en verde (`exit 0` y sin corte de tiempo), reutilizar esos resultados; si no, revisar el plan con `th-review test --base <base>` y correr los tests con `th-review test --base <base> --yes` (o `--script <nombre>` si aplica).
+5. Si el PR es del propio repo: si se reutilizó `test` y `previous.report` muestra que esa revisión completó `mutate` (o la mutación manual) sin error ni corte de tiempo, reutilizar esos resultados; si no, revisar el plan con `th-review mutate --base <base>` y ejecutar Stryker con `th-review mutate --base <base> --yes` (si el repo no tiene Stryker y `test` —ejecutado o reutilizado— pasó en verde con `code/` limpio, hacer mutaciones manuales con `th-review test --yes` y restaurar con `th-review restore --yes`).
+6. Revisar el diff del PR (con `same_diff: true` y la revisión anterior publicada o pendiente, solo lo que avanzó la base; si solo llegó a borrador, el PR completo). Escribir `../report.md` (evaluando si el diff cubre lo pedido en el ticket y la documentación, o indicando «sin clave», «sin ticket» o «sin documentos asociados al ticket» cuando corresponda) y `../comments.md`, y validar con `th-review draft --base <base>`.
 7. Revisar y editar ambos archivos a mano.
 8. Previsualizar cambios con `th-review publish` y publicar con `th-review publish --yes` (o `--pending --yes`).
 
@@ -69,7 +69,7 @@ Usage: th-review start [--base <branch>] [--json]
 th-review start [--base <rama>] [--json]
 ```
 
-Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si no existe) o rota la revisión anterior a `../report.v<K>.md` y `../comments.v<K>.md` cuando corresponde, devolviendo en `previous` los SHAs y archivos de la revisión anterior para revisar solo lo nuevo. No usa la red, no pide `--yes` ni exige que `code/` esté limpio.
+Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si no existe) o rota la revisión anterior a `../report.v<K>.md` y `../comments.v<K>.md` cuando corresponde, devolviendo en `previous` los SHAs y archivos de la revisión anterior para revisar solo lo nuevo y en `same_diff` si el diff del PR es idéntico al de esa revisión. No usa la red, no pide `--yes` ni exige que `code/` esté limpio.
 
 **Flags:**
 
@@ -90,6 +90,7 @@ Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si
      2. Renombra `../report.md` a `../report.v<K>.md` y `../comments.md` a `../comments.v<K>.md` (solo los que existan), y borra `../comments.draft.md` si existe.
      3. Escribe `../state.json` de forma atómica (los renombrados van antes para que, si falla esta escritura, repetir `start` recupere): mueve `current` al final de `history`, fija `.base` al `<rama>` resuelto y abre el nuevo `current` con `revision: <K + 1>`, `head_sha: null`, `base_sha: null`, `date` de hoy, `event: null`, `published: false` y `review_url: null`.
    - **Existe `state.json` y no toca rotar** (revisión abierta por `start` aún sin `draft`, o misma revisión sin publicar ni pendiente sobre el mismo `HEAD` y `base_sha`): no escribe ni modifica nada (tampoco `.base`) y sale con `0`.
+5. Solo con `--json`, calcula `same_diff` en memoria (no se guarda en `state.json`) comparando el diff de `history[-1]` (la misma revisión que `previous`, haya rotado o no en esta llamada) con el actual: compara la salida de `git diff-tree -r --raw --ignore-submodules=none <merge-base> <head>` (modo, blob viejo, blob nuevo y ruta) entre `merge-base(previous.base_sha, previous.head_sha)..previous.head_sha` y `merge-base(origin/<base>, HEAD)..HEAD`. Si la base cambió algún archivo que el PR también toca, da `false`. Si no hay revisión anterior o falla cualquier paso de git (commit ausente en local, sin `merge-base` o SHA nulo), vale `null` sin error ni mensajes nuevos en stderr. Límite: `true` solo dice que el PR no cambió; la base nueva aún puede romperlo desde un archivo que el PR no toca, y en ese caso hay que repetir `test`.
 
 **Salida sin `--json`:** escribe una línea en **stderr** (**stdout** vacío):
 
@@ -103,6 +104,7 @@ Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si
 {
   "revision": 2,
   "rotated": true,
+  "same_diff": false,
   "previous": {
     "revision": 1,
     "head_sha": "def4567890...",
@@ -119,6 +121,7 @@ Abre la revisión vigente en `../state.json` (creándolo con la revisión `1` si
 |---|---|---|
 | `revision` | `number` | Número de la revisión vigente tras ejecutar `start`. |
 | `rotated` | `boolean` | `true` si esta llamada rotó la revisión anterior; `false` si creó `state.json` o no hubo cambios. |
+| `same_diff` | `boolean\|null` | Compara `git diff-tree -r --raw` (modo, blob viejo, blob nuevo y ruta) de `merge-base(previous.base_sha, previous.head_sha)..previous.head_sha` frente a `merge-base(origin/<base>, HEAD)..HEAD` (usando `history[-1]`, haya rotado o no): `true` si es idéntico (p. ej. tras un merge de la base o un rebase sin cambios en esos archivos); `false` si difiere (también si un cambio de la base toca un archivo del PR); `null` si no hay revisión anterior o falla git al calcularlo (commit ausente en local, sin `merge-base` o SHA nulo). |
 | `previous` | `object\|null` | Última entrada de `history` (haya rotado en esta llamada o ya existiera de antes), o `null` si `history` está vacío. |
 | `previous.revision` | `number` | Número de la revisión anterior. |
 | `previous.head_sha` | `string` | `HEAD` revisado en la revisión anterior. |
