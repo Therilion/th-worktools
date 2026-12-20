@@ -68,6 +68,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 ## `th-pr-review`
 
 - `th-pr-review`: sincronizar el worktree del PR con `origin/<base>` (`git merge`) antes de `test`, para corroborar que el PR se integra bien con la base actual (conflictos como hallazgo, tests sobre el estado resultante), como hacía `pr-review`. Por analizar: el commit de merge cuenta como `after_pr` y `th-wt close` no cerraría sin `--force`; alternativas: probar en un worktree temporal o deshacer el merge al terminar.
+- `th-pr-review`: leer también como issues enlazados los `#<n>` sueltos de la descripción del PR si `closingIssuesReferences` se queda corto: GitHub solo enlaza por palabra clave (`Closes #<n>`) los PRs hacia la rama por defecto, así que un PR apilado o hacia `release/*` llega sin issues salvo que se enlacen a mano (un `#<n>` puede ser un PR y `gh issue view` falla con «Could not resolve to an Issue»).
 - `th-review` (`review.conf`): soportar `deps-prefix` por repo (`<owner>/<repo>`), además de por organización (`<owner>`).
 - `th-review test`: aceptar un comando de tests configurado por el usuario fuera del repo (p. ej. en `review.conf`, por `<owner>/<repo>`) para repos sin `pnpm-lock.yaml` ni `package-lock.json`. Hoy `test` y `mutate` salen con `4`, así que no hay tests locales ni mutación manual, ni resultados que reutilizar con `same_diff: true`. Visto al revisar un PR de este mismo repo.
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
