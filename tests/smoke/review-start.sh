@@ -669,16 +669,18 @@ run_review "$PR_CODE" start --base main
 [ "$err" = "th-review: revision 2 (unchanged)" ] || fail "$name: sin cambios 2 stderr=[$err]"
 pass "$name"
 
-name="same_diff true tras mergear la base que avanza en otro archivo"
+name="same_diff true tras mergear la base que avanza en otro archivo del mismo directorio"
 setup_pr_worktree 17
-printf 'pr 17\n' > "$PR_CODE/app.txt"
-git -C "$PR_CODE" commit -q -am "pr 17"
+mkdir -p "$PR_CODE/src" "$PR_REPO/src"
+printf 'pr 17\n' > "$PR_CODE/src/a.txt"
+git -C "$PR_CODE" add src/a.txt
+git -C "$PR_CODE" commit -q -m "pr 17"
 printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
 run_review "$PR_CODE" draft --base main
 [ "$rc" = 0 ] || fail "$name: draft: [$err]"
 
-printf 'base 17\n' > "$PR_REPO/otro.txt"
-git -C "$PR_REPO" add otro.txt
+printf 'base 17\n' > "$PR_REPO/src/b.txt"
+git -C "$PR_REPO" add src/b.txt
 git -C "$PR_REPO" commit -q -m "base otro"
 git -C "$PR_CODE" update-ref refs/remotes/origin/main "$(git -C "$PR_REPO" rev-parse HEAD)"
 git -C "$PR_CODE" merge -q --no-edit refs/remotes/origin/main
@@ -801,3 +803,36 @@ run_review "$PR_CODE" start --base main --json
 [ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
 printf '%s' "$out" | jq -e '.revision == 2 and .same_diff == false' >/dev/null || fail "$name: JSON=[$out]"
 pass "$name"
+
+name="same_diff null sin fetch en un clon parcial cuando falta un commit anterior"
+setup_pr_worktree 23
+printf 'v1\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v1"
+printf -- '---\nevent: COMMENT\n---\n\n## Summary\n\nRev 1.\n' > "$PR_DIR/comments.md"
+run_review "$PR_CODE" draft --base main
+[ "$rc" = 0 ] || fail "$name: draft: [$err]"
+printf 'v2\n' > "$PR_CODE/app.txt"
+git -C "$PR_CODE" commit -q -am "v2"
+run_review "$PR_CODE" start --base main --json
+[ "$rc" = 0 ] || fail "$name: start rotar: [$err]"
+missing=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+jq --arg sha "$missing" '.history[0].head_sha = $sha' "$PR_DIR/state.json" > "$TMP/st23.tmp"
+mv -f "$TMP/st23.tmp" "$PR_DIR/state.json"
+git -C "$PR_CODE" remote set-url origin "https://127.0.0.1:1/acme/demo.git"
+git -C "$PR_CODE" config core.repositoryformatversion 1
+git -C "$PR_CODE" config extensions.partialClone origin
+git -C "$PR_CODE" config remote.origin.promisor true
+# git < 2.45 ignora GIT_NO_LAZY_FETCH: ahí no hay nada que comprobar
+GIT_NO_LAZY_FETCH=1 GIT_TRACE="$TMP/trace23.probe" git -C "$PR_CODE" cat-file -e "$missing" 2>/dev/null || true
+if grep -q ' fetch ' "$TMP/trace23.probe"; then
+  echo "skip - $name (git sin GIT_NO_LAZY_FETCH)"
+else
+  export GIT_TRACE="$TMP/trace23"
+  run_review "$PR_CODE" start --base main --json
+  unset GIT_TRACE
+  [ "$rc" = 0 ] || fail "$name: start: exit=$rc: [$err]"
+  [ -z "$err" ] || fail "$name: start: stderr=[$err]"
+  ! grep -q ' fetch ' "$TMP/trace23" || fail "$name: hizo fetch: $(cat "$TMP/trace23")"
+  printf '%s' "$out" | jq -e 'has("same_diff") and .same_diff == null' >/dev/null || fail "$name: JSON=[$out]"
+  pass "$name"
+fi

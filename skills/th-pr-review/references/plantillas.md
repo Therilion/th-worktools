@@ -21,7 +21,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 ## Pruebas realizadas
 | Prueba | Comando | Resultado |
 |---|---|---|
-| <nombre de la comprobación> | `<comando>` | <resultado; si es reutilizado, «de la revisión #<K>: <resultado>»> |
+| <nombre de la comprobación> | `<comando>` | <resultado; en `test` y `mutate`, con `exit <n>` y si hubo corte de tiempo; si es reutilizado, «de la revisión #<K>: <resultado>»> |
 
 ## Hallazgos
 ### Críticos / mayores

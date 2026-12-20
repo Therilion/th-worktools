@@ -53,6 +53,7 @@ Dividida en dos al empezarla: la 1a cambia `th-wt` y la 1b, `th-review` y su ski
 - `th-review start` informa si el diff del PR es idéntico al de la revisión anterior (solo avanzó la base), para que el `SKILL.md` no repita `test` ni `mutate` en ese caso. Clave nueva en el JSON: `same_diff` (`true`, `false` o `null` si no hay revisión anterior o falta algún commit). `start` sigue sin usar la red.
 - «Idéntico» compara los archivos exactos que aporta el PR, antes y después. Si la base cambió un archivo que el PR también toca, cuenta como distinto.
 - Los resultados anteriores solo se reutilizan si terminaron en verde; si no, se repiten.
+- Con el diff idéntico, la re-revisión mira solo lo que avanzó la base.
 - El `SKILL.md` de `th-pr-review` pasa de `close` + `pr` a la actualización en el sitio de la 1a.
 - Actualizar `docs/th-pr-review.md` (flujo habitual y `start`) y el `SKILL.md` de `th-pr-review`.
 - Tests: merge de la base y rebase con el diff idéntico, diff distinto, base que toca un archivo del PR, sin revisión anterior y commit viejo ausente.
