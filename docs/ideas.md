@@ -69,6 +69,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 
 - `th-pr-review`: sincronizar el worktree del PR con `origin/<base>` (`git merge`) antes de `test`, para corroborar que el PR se integra bien con la base actual (conflictos como hallazgo, tests sobre el estado resultante), como hacía `pr-review`. Por analizar: el commit de merge cuenta como `after_pr` y `th-wt close` no cerraría sin `--force`; alternativas: probar en un worktree temporal o deshacer el merge al terminar.
 - `th-review` (`review.conf`): soportar `deps-prefix` por repo (`<owner>/<repo>`), además de por organización (`<owner>`).
+- `th-review test`: aceptar un comando de tests configurado por el usuario fuera del repo (p. ej. en `review.conf`, por `<owner>/<repo>`) para repos sin `pnpm-lock.yaml` ni `package-lock.json`. Hoy `test` y `mutate` salen con `4`, así que no hay tests locales ni mutación manual, ni resultados que reutilizar con `same_diff: true`. Visto al revisar un PR de este mismo repo.
 - `th-review test`: ejecutar varios scripts en una sola corrida o guardar un log por script (hoy cada ejecución reinstala y sobrescribe `tests.log`).
 - `th-review mutate`: soportar `@stryker-mutator/core` en el `package.json` propio de un paquete (p. ej. paquetes publicables con `package.json` propio), no solo en el `package.json` de la raíz.
 - `th-review mutate`: detectar configuraciones secundarias con otro nombre (p. ej. `stryker.<variante>.config.mjs`), que hoy no se buscan.
