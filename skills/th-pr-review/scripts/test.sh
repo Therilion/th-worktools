@@ -12,8 +12,7 @@ test_output() {
     -e "s/${esc}\][^${bel}${esc}]*(${bel}|${esc}\\\\)//g" \
     -e "s/${esc}\[[0-?]*[ -/]*[@-~]//g" \
     -e "s/${esc}[()][A-Za-z0-9]//g" \
-    -e "s/${cr}//g" \
-    -e '/^[[:space:]]*$/d' | LC_ALL=C tr -d '\000-\010\013-\037\177'
+    -e "s/${cr}//g" | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed -e '/^[[:space:]]*$/d'
 }
 
 # Extracts Nx's 'Failed tasks:' block from stdin.
@@ -36,9 +35,10 @@ emit_failures() {
   fi
 }
 
-# Builds the JSON array for .projects from Nx metadata logs/graph, git diff against $3, and test log $4 (offset $5, timed_out $6).
+# Builds the JSON array for .projects from the first $7 bytes of Nx log $1 (show projects output), graph $2,
+# git diff against $3, and test log $4 (offset $5, timed_out $6).
 build_nx_projects_json() {
-  local nx_graph_log="$1" nx_graph_file="$2" base_sha="$3" log_file="$4" install_bytes="$5" timed_out_json="$6"
+  local nx_graph_log="$1" nx_graph_file="$2" base_sha="$3" log_file="$4" install_bytes="$5" timed_out_json="$6" proj_bytes="$7"
   local offset=$((install_bytes + 1)) nx_tmp mb="" out=""
   { [ -f "$nx_graph_log" ] && [ -r "$nx_graph_log" ] && [ -f "$nx_graph_file" ] && [ -r "$nx_graph_file" ]; } || { echo null; return 0; }
 
@@ -55,12 +55,13 @@ build_nx_projects_json() {
     echo null
     return 0
   fi
+  head -c "$proj_bytes" "$nx_graph_log" > "$nx_tmp/projects" 2>/dev/null || : > "$nx_tmp/projects"
   test_output "$offset" "$log_file" | nx_failed_tasks > "$nx_tmp/failed" || true
   test_output "$offset" "$log_file" | LC_ALL=C awk '/^> nx run [^ \t]+/ { print $4 }' > "$nx_tmp/headers" || true
 
   out="$(jq -cn \
     --argjson timed_out "$timed_out_json" \
-    --rawfile proj_log "$nx_graph_log" \
+    --rawfile proj_log "$nx_tmp/projects" \
     --rawfile graph_raw "$nx_graph_file" \
     --rawfile diff_raw "$nx_tmp/diff" \
     --rawfile failed_raw "$nx_tmp/failed" \
@@ -261,7 +262,7 @@ review_test() {
   fi
 
   local nx_graph_log="$pr_dir/nx-graph.log" nx_graph_file="$pr_dir/nx-graph.json"
-  local nx_meta_ok=0
+  local nx_meta_ok=0 nx_proj_bytes=0
   if [ "$need_nx_bin" = 1 ] && [ "$json" = 1 ]; then
     local nx_prefix=() nx_proj_rc=0 nx_graph_rc=0
     if [ "$pm" = pnpm ]; then
@@ -272,6 +273,7 @@ review_test() {
     { : > "$nx_graph_log"; } 2>/dev/null || true
     rm -f "$nx_graph_file"
     run_with_deadline "$nx_graph_log" env "${test_env[@]}" "${nx_prefix[@]}" show projects --affected "--base=$base_sha" --head=HEAD --json || nx_proj_rc=$?
+    nx_proj_bytes="$(wc -c < "$nx_graph_log" | tr -d '[:space:]')" || nx_proj_bytes=0
     if [ "$nx_proj_rc" = 0 ] && [ "$run_timed_out" = 0 ]; then
       run_with_deadline "$nx_graph_log" env "${test_env[@]}" "${nx_prefix[@]}" affected -t "typecheck,lint,test" "--base=$base_sha" --head=HEAD "--graph=$nx_graph_file" || nx_graph_rc=$?
       if [ "$nx_graph_rc" = 0 ] && [ "$run_timed_out" = 0 ]; then
@@ -303,7 +305,7 @@ review_test() {
     if [ "$need_nx_bin" = 1 ]; then
       has_projects_json=true
       if [ "$nx_meta_ok" = 1 ]; then
-        build_nx_projects_json "$nx_graph_log" "$nx_graph_file" "$base_sha" "$log_file" "$install_bytes" "$timed_out" > "$projects_tmp"
+        build_nx_projects_json "$nx_graph_log" "$nx_graph_file" "$base_sha" "$log_file" "$install_bytes" "$timed_out" "$nx_proj_bytes" > "$projects_tmp"
       fi
     fi
     emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -R . | jq -s \

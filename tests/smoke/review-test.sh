@@ -1370,6 +1370,7 @@ printf '1\n' > "$TMP/pm.test.rc"
   printf '> nx run a:typecheck  [local cache]\n\n'
   printf '> nx run a:lint:ci\n\n'
   printf '> nx run a:test\n\n'
+  printf '> nx run b:test:ci\n\n'
   printf 'Failed tasks:\n\n'
   printf -- '- b:test:ci\n'
 } > "$TMP/pm.test.out"
@@ -1424,8 +1425,10 @@ expected_envs40="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_
 grep -qxF 'WARN  Ignoring something' "$PR_DIR/nx-graph.log" || fail "$name: falta salida en nx-graph.log"
 ! grep -q 'WARN  Ignoring something' "$PR_DIR/tests.log" || fail "$name: nx-graph.log se mezcló en tests.log"
 
-# Al tocar un archivo en la raíz (nx.json), root pasa a in_diff: true
+# Al tocar un archivo en la raíz (nx.json), root pasa a in_diff: true; packages/b-extra (sin nodo propio) no es de b
 printf '{"affected":{}}\n' > "$PR_CODE/nx.json"
+mkdir -p "$PR_CODE/packages/b-extra"
+printf 'export const x = 1;\n' > "$PR_CODE/packages/b-extra/x.ts"
 commit_fixtures
 run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (root diff): exit=$rc, esperado 0: [$err]"
@@ -1433,6 +1436,7 @@ printf '%s' "$out" | jq -e '
   (.projects[] | select(.name == "root") | .in_diff) == true
   and (.projects[] | select(.name == "a-sub") | .in_diff) == true
   and (.projects[] | select(.name == "a") | .in_diff) == false
+  and (.projects[] | select(.name == "b") | .in_diff) == false
 ' >/dev/null || fail "$name (root diff): JSON=[$out]"
 pass "$name"
 
@@ -1462,6 +1466,7 @@ cat > "$TMP/pm.nx.graph.json" <<'JSON'
 JSON
 {
   printf '> nx run a:typecheck\n\n'
+  printf '> nx run a:lint\n\n'
   printf '> nx run a:test\n\n'
   printf 'Failed tasks:\n\n'
   printf -- '- a:lint\n'
