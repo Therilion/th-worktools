@@ -22,7 +22,7 @@ Las convenciones son las de [`constitucion.md`](constitucion.md) y [`AGENTS.md`]
 - **Repo con muchos proyectos y sin Stryker:** `nx affected` sobre unos 16 proyectos tarda 10 min o más por corrida. Fueron 8 mutaciones manuales, cada una con instalación más `affected` completo: más de 1 h. Dos proyectos fuera del diff con fallos previos obligaron a filtrar `tests.log` a mano (con colores ANSI). `jira issue view --comments 5` devolvió más de 30 KB.
 - **Repo principal (con agy):** tests en ~92 s (6 proyectos) y Stryker en ~35 s, sin fallos. Las fricciones fueron estas:
   - cada push obligó a `close` + `pr`, que borra `node_modules`, `dist` y `.nx`;
-  - `publish --yes` tras un merge de la base salió con `422` y forzó una revisión entera solo para alinear el head;
+  - `publish --yes` tras un merge de la base salió con `422` y forzó una revisión entera solo para alinear el head (ver §5: en la prueba del PR 70, esa premisa no se reprodujo);
   - el diff de la re-revisión se comparó a mano;
   - `no_coverage` se leyó a mano de `mutation.json`;
   - el PR enlazaba un issue de GitHub, no una clave de Jira.
@@ -32,7 +32,7 @@ Las convenciones son las de [`constitucion.md`](constitucion.md) y [`AGENTS.md`]
 
 ## 3. Historias (backlog v0.3.2)
 
-Orden recomendado: primero el ciclo de re-revisión (1a, 1b y 2), luego los resultados (3 y 4) y al final lo pequeño (5 y 6). La 2 depende de la 1b: reutiliza la comparación de diffs.
+Orden recomendado: primero el ciclo de re-revisión (1a, 1b y 2), luego los resultados (3 y 4) y al final lo pequeño (5 y 6). La 2 es independiente de la 1b (no compara diffs).
 
 ### Historia 1 — Re-revisión sin recrear el worktree (~5 h)
 
@@ -58,13 +58,16 @@ Dividida en dos al empezarla: la 1a cambia `th-wt` y la 1b, `th-review` y su ski
 - Actualizar `docs/th-pr-review.md` (flujo habitual y `start`) y el `SKILL.md` de `th-pr-review`.
 - Tests: merge de la base y rebase con el diff idéntico, diff distinto, base que toca un archivo del PR, sin revisión anterior y commit viejo ausente.
 
-### Historia 2 — `publish` con el head movido (~3 h)
+### Historia 2 — Explicar los rechazos de GitHub en `publish` (~1,5 h)
 
-`fix(th-pr-review): handle a moved PR head in publish`
+`fix(th-pr-review): explain GitHub review rejections in publish`
 
-- Reproducir el `422` de `publish --yes` cuando la base se mergeó en el PR después de `draft`.
-- Si el diff del PR es idéntico (historia 1b), publicar contra el head nuevo. Si no lo es, salir con un mensaje que pida `th-review start` en vez del `422` de GitHub.
-- Tests: el `gh` falso del smoke con el head cambiado, con diff idéntico y distinto.
+Replanteada el 2026-12-20 al probar la premisa original en el PR 70 de este repo: GitHub aceptó un `commit_id` viejo tras un commit propio y tras mergear `main`, tanto en líneas cambiadas como sin cambiar, en reviews pendientes y con `COMMENT`. La idea original pasa a [`ideas.md`](ideas.md) («publish contra el head nuevo»).
+
+- Si el POST de la review con `gh api` falla por una review pendiente (`one pending review per pull request`), salir con `4` indicando enviarla o borrarla en GitHub antes de reintentar, sin tocar `state.json`.
+- Si falla por intentar aprobar o pedir cambios en un PR propio (`approve your own pull request` o `request changes on your own pull request`), salir con `4` indicando fijar `event: COMMENT` en `comments.md`, sin tocar `state.json`.
+- En cualquier otro rechazo del POST, conservar el mensaje de GitHub y, si el head avanzó desde el borrador (`head_changed`), añadir `(PR head moved since the draft: <old> -> <new>)` con SHAs completos como traza por si la premisa original vuelve; sin cambios en los errores de `gh pr view`.
+- Tests: el `gh` falso del smoke devolviendo los dos rechazos conocidos, otro rechazo con el head movido (añade la traza) y sin mover (mensaje intacto); verificando salida `4` y `state.json` intacto.
 
 ### Historia 3 — Resultados legibles en `test` y `mutate` (~4 h)
 
@@ -106,6 +109,7 @@ Dividida en dos al empezarla: la 1a cambia `th-wt` y la 1b, `th-review` y su ski
 - `th-review test`/`mutate`: saltar la instalación si el lockfile no cambió desde la última del worktree (17 s en el repo principal; no fue lo lento en el otro).
 - `th-review`: mutación manual parcial cuando Stryker corre en otros paquetes del mismo PR.
 - `th-review test`: tests de tiempos que fallan por la carga de una corrida completa; hoy se descartan corriéndolos a mano.
+- `th-review publish`: publicar contra el head nuevo si el diff del PR no cambió (la historia 2 original; su premisa no se reprodujo).
 
 ---
 
@@ -113,7 +117,7 @@ Dividida en dos al empezarla: la 1a cambia `th-wt` y la 1b, `th-review` y su ski
 
 - **Historia 1a (resuelto):** ante un force push no se usa `reset --keep`: se recrea la rama local `review/pr-<n>` en el head nuevo (`checkout --detach`, borrar la rama y volver a crearla). `th-review restore` y `th-wt close` leen la entrada `branch: Created` más antigua del reflog de la rama, y un reset la dejaría en el commit inicial. Se conservan los archivos ignorados y los de `pr-reviews/pr-<n>/`, incluido `state.json`. Detalle en [`th-worktree.md`](th-worktree.md) (`pr`).
 - **Historia 1b:** tras un force push, el head viejo solo queda en el reflog de `HEAD` del worktree y git puede acabar borrándolo: `start` tiene que funcionar también sin ese commit.
-- **Historia 2:** la causa exacta del `422`: el `commit_id` viejo del cuerpo de la review (`publish.sh`) o una review pendiente previa.
+- **Historia 2 (resuelto):** probado el 2026-12-20 en el PR 70 de este repo; el `commit_id` viejo no dio `422` tras un commit propio ni tras mergear `main` (tampoco en reviews pendientes ni con `COMMENT`). Los tres `422` confirmados en `errors[]` de GitHub son: `User can only have one pending review per pull request`, `Review Can not approve your own pull request` y `Review Can not request changes on your own pull request`.
 - **Historia 3:** qué imprime Nx por proyecto en la versión del repo del trabajo (resumen final o líneas por tarea), para no depender de colores ni de la terminal.
 
 ---

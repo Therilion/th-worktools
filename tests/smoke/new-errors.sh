@@ -142,11 +142,13 @@ git init -q -b main "$TMP/r-bad"
 git -C "$TMP/r-bad" commit -q --allow-empty -m init
 git -C "$TMP/r-bad" remote add origin placeholder
 for u in "git@example.invalid:../../x.git" "ssh://git@example.invalid/acme/demo.git" "https://example.invalid/acme/demo/"; do
+  want="$u"
+  [ "$u" != "ssh://git@example.invalid/acme/demo.git" ] || want="ssh://***@example.invalid/acme/demo.git"
   git -C "$TMP/r-bad" config remote.origin.url "$u"
   rc=0
   err="$(cd "$TMP/r-bad" && "$WT" new feature/bad-url 2>&1)" || rc=$?
   [ "$rc" = 4 ] || fail "$name: [$u]: exit=$rc, esperado 4"
-  case "$err" in *"th-wt: "*"$u"*) ;; *) fail "$name: [$u]: sin mensaje con la URL: [$err]" ;; esac
+  case "$err" in *"th-wt: "*"$want"*) ;; *) fail "$name: [$u]: sin mensaje con la URL: [$err]" ;; esac
   [ -z "$(git -C "$TMP/r-bad" branch --list feature/bad-url)" ] || fail "$name: [$u]: se creó la rama"
 done
 [ ! -e "$TMP/x" ] || fail "$name: se escribió fuera de ~/.worktrees"
@@ -155,6 +157,23 @@ git clone -q "$TMP/origin.git" "$TMP/r-gl"
 git -C "$TMP/r-gl" remote set-url origin "git@gitlab.com:group/sub/repo.git"
 (cd "$TMP/r-gl" && "$WT" new feature/gl) || fail "$name: GitLab con subgrupos falló"
 [ -d "$HOME/.worktrees/group/sub/repo/feature-gl" ] || fail "$name: no existe el worktree en group/sub/repo"
+pass "$name"
+
+name="origin no soportado con credenciales → exit 4 con URL enmascarada y sin secreto"
+while IFS='|' read -r u want secret; do
+  git -C "$TMP/r-bad" config remote.origin.url "$u"
+  rc=0
+  err="$(cd "$TMP/r-bad" && "$WT" new feature/bad-cred 2>&1)" || rc=$?
+  [ "$rc" = 4 ] || fail "$name: [$u]: exit=$rc, esperado 4"
+  case "$err" in *"th-wt: unsupported origin URL: $want"*) ;; *) fail "$name: [$u]: mensaje inesperado: [$err]" ;; esac
+  case "$err" in *"$secret"*) fail "$name: [$u]: filtró el secreto: [$err]" ;; esac
+  [ -z "$(git -C "$TMP/r-bad" branch --list feature/bad-cred)" ] || fail "$name: [$u]: se creó la rama"
+done <<'EOF'
+https://x-access-token:SECRETO123@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|SECRETO123
+https://ghp_SECRETO123@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|SECRETO123
+https://user:pa@ss@example.invalid/acme/demo/|https://***@example.invalid/acme/demo/|pa@ss
+http::https://x-access-token:SECRETO123@example.invalid/acme/demo.git|http::https://***@example.invalid/acme/demo.git|SECRETO123
+EOF
 pass "$name"
 
 name="--base con expresión de revisión (main~1, main^, main@{1}) → exit 2 sin crear nada"

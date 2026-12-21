@@ -47,11 +47,12 @@ resolve_pr_worktree() {
   url="$(git -C "$pr_code_dir" config --get remote.origin.url || true)"
   [ -n "$url" ] || die 4 "no 'origin' remote configured"
   repo="$(printf '%s' "$url" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
+  # supported URLs clear $url; the rest die with any <scheme>://user[:pass]@ masked
   case "/$repo/" in
-    *[:@]*|*//*|*/./*|*/../*) die 4 "unsupported origin URL: $url" ;;
-    /*/*/) ;;
-    *) die 4 "unsupported origin URL: $url" ;;
+    *[:@]*|*//*|*/./*|*/../*) ;;
+    /*/*/) url="" ;;
   esac
+  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([^/]*://)[^/]*@#\1***@#')"
 }
 
 # Resolves $base (origin/<branch>), $base_name (<branch>), and $base_sha from $1 (or local refs/remotes/origin/HEAD).
