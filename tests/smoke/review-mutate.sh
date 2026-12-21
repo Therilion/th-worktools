@@ -318,7 +318,8 @@ for flag in "" "--yes"; do
     and .timed_out == false
     and .mutated == []
     and .survivors == []
-    and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+    and .no_coverage_mutants == []
+    and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
   ' >/dev/null || fail "$name ($flag --json): JSON=[$out]"
   [ ! -e "$TMP/pm.calls" ] || fail "$name ($flag --json): llamó a pm"
 done
@@ -564,7 +565,8 @@ printf '%s' "$out" | jq -e '
   and (.survivors | length == 30)
   and .survivors[0] == {file: "src/a.ts", line: 21, mutator: "ConditionalExpression", replacement: "rep_1\n  line2\tline3"}
   and .survivors[29] == {file: "src/a.ts", line: 50, mutator: "ConditionalExpression", replacement: "rep_30"}
-  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+  and .no_coverage_mutants == [{file: "src/a.ts", line: 12, mutator: "BlockStatement", replacement: "{}"}]
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 case "$err" in *INST_OK*|*STRYKER_OK*) fail "$name (--json): filtró salida de log a stderr: [$err]" ;; esac
 
@@ -633,7 +635,8 @@ printf '%s' "$out" | jq -e '
   and .timed_out == false
   and .mutated == ["src/a.ts"]
   and .survivors == []
-  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+  and .no_coverage_mutants == []
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 
 run_review "$PR_CODE" mutate --yes
@@ -1126,7 +1129,8 @@ printf '%s' "$out" | jq -e '
   and .timed_out == false
   and .mutated == []
   and .survivors == []
-  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+  and .no_coverage_mutants == []
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 [ ! -e "$TMP/stryker.count" ] || fail "$name (--json): llamó a Stryker"
 [ ! -e "$PR_DIR/mutation.json" ] || fail "$name (--json): dejó mutation.json"
@@ -1422,8 +1426,9 @@ printf '%s' "$out" | jq -e '
   and .timed_out == true
   and .mutated == []
   and .survivors == []
+  and .no_coverage_mutants == []
   and (has("exit") | not)
-  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
 ' >/dev/null || fail "$name (--json): JSON=[$out]"
 case "$err" in
   *"th-review: stryker timed out after 3s; log: $PR_DIR/mutation.log"*) ;;
@@ -1478,8 +1483,9 @@ printf '%s' "$out" | jq -e '
   and .mutated == ["packages/a/src/domain/calc.ts"]
   and (.survivors | length == 1)
   and .survivors[0].file == "packages/a/src/domain/calc.ts"
+  and .no_coverage_mutants == []
   and (has("exit") | not)
-  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors"])
+  and (keys_unsorted == ["score","killed","survived","no_coverage","timeout","timed_out","mutated","survivors","no_coverage_mutants"])
 ' >/dev/null || fail "$name: JSON=[$out]"
 case "$err" in
   *"th-review: stryker timed out after 3s; log: $PR_DIR/mutation.log"*) ;;
@@ -1537,5 +1543,46 @@ if kill -0 "$(cat "$TMP/cfg.pid")" 2>/dev/null; then
   kill -KILL "$(cat "$TMP/cfg.pid")" 2>/dev/null || true
   fail "$name: quedó node vivo"
 fi
+pass "$name"
+fi
+
+# 33. mutate limita no_coverage_mutants a 30 entradas con la misma forma que survivors
+name="mutate limita no_coverage_mutants a 30 entradas con la misma forma que survivors"
+if [ "$HAS_NODE_GLOB" = 0 ]; then
+  pass "$name (saltado: node sin path.matchesGlob)"
+else
+reset_fakes
+setup_pr_worktree 33
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf 'export function f1() { return 2; }\n' > "$PR_CODE/src/a.ts"
+commit_pr_change "change a.ts"
+touch "$TMP/pm.install.stryker"
+
+jq -n --arg abs "$PR_CODE/src/a.ts" '
+  {
+    files: {
+      ($abs): {
+        mutants: (
+          [{mutatorName: "BooleanLiteral", replacement: "false", location: {start: {line: 1}}, status: "Killed"}]
+          + [range(1; 36) | {
+            mutatorName: "ArithmeticOperator",
+            replacement: ("nc_" + tostring),
+            location: {start: {line: (10 + .)}},
+            status: "NoCoverage"
+          }]
+        )
+      }
+    }
+  }
+' > "$TMP/pm.stryker.json"
+
+run_review "$PR_CODE" mutate --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .no_coverage == 35
+  and (.no_coverage_mutants | length == 30)
+  and .no_coverage_mutants[0] == {file: "src/a.ts", line: 11, mutator: "ArithmeticOperator", replacement: "nc_1"}
+  and .no_coverage_mutants[29] == {file: "src/a.ts", line: 40, mutator: "ArithmeticOperator", replacement: "nc_30"}
+' >/dev/null || fail "$name: JSON=[$out]"
 pass "$name"
 fi

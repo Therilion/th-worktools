@@ -282,11 +282,18 @@ group_ranges_by_config() {
   done < <(printf '%s\n' "${matched_cfgs[@]}" | LC_ALL=C sort -u)
 }
 
+# Prints an empty mutation summary JSON object with timed_out $1 (default false).
+empty_mutation_json() {
+  jq -n --argjson timed_out "${1:-false}" \
+    '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, timed_out: $timed_out, mutated: [], survivors: [], no_coverage_mutants: []}'
+}
+
 # Summarizes Stryker report $1 (stripping $2 prefix from file keys, using $3 mutated array and $4 timed_out boolean) into one JSON object.
 summarize_mutation_json() {
   local json_file="$1" code_prefix="$2" mutated_json="$3" timed_out_json="${4:-false}"
   jq -c --arg prefix "$code_prefix" --argjson mutated "$mutated_json" --argjson timed_out "$timed_out_json" '
     def relpath: if startswith($prefix) then .[$prefix | length :] else . end;
+    def mutant_summary: {file: ._file, line: .location.start.line, mutator: .mutatorName, replacement: .replacement};
     (.files // {}) as $files
     | [ $files | to_entries[] | .key as $k | (.value.mutants // [])[] | . + { _file: ($k | relpath) } ] as $all
     | ([ $all[] | select(.status == "Killed") ] | length) as $killed
@@ -295,7 +302,8 @@ summarize_mutation_json() {
     | ([ $all[] | select(.status == "Timeout") ] | length) as $timeout
     | ($killed + $timeout + $survived + $no_coverage) as $valid
     | (if $valid == 0 then null else (((($killed + $timeout) * 10000 / $valid) | round) / 100) end) as $score
-    | ([ $all[] | select(.status == "Survived") | {file: ._file, line: .location.start.line, mutator: .mutatorName, replacement: .replacement} ][:30]) as $survivors
+    | ([ $all[] | select(.status == "Survived") | mutant_summary ][:30]) as $survivors
+    | ([ $all[] | select(.status == "NoCoverage") | mutant_summary ][:30]) as $no_coverage_mutants
     | {
         score: $score,
         killed: $killed,
@@ -304,7 +312,8 @@ summarize_mutation_json() {
         timeout: $timeout,
         timed_out: $timed_out,
         mutated: $mutated,
-        survivors: $survivors
+        survivors: $survivors,
+        no_coverage_mutants: $no_coverage_mutants
       }
   ' "$json_file"
 }
@@ -356,7 +365,7 @@ review_mutate() {
 
   if [ ${#mutate_ranges[@]} -eq 0 ]; then
     if [ "$json" = 1 ]; then
-      jq -n '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, timed_out: false, mutated: [], survivors: []}'
+      empty_mutation_json false
     else
       echo "th-review: no JS/TS lines to mutate" >&2
     fi
@@ -508,7 +517,7 @@ review_mutate() {
 
     warn_new_files "install or stryker"
     local empty_summary
-    empty_summary="$(jq -n --argjson timed_out "$timed_out_json" '{score: null, killed: 0, survived: 0, no_coverage: 0, timeout: 0, timed_out: $timed_out, mutated: [], survivors: []}')"
+    empty_summary="$(empty_mutation_json "$timed_out_json")"
     emit_mutation_summary "$empty_summary" "$json" "$log_file"
     return 0
   fi
