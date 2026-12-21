@@ -1794,6 +1794,14 @@ case "$err" in "th-review: --projects requires a comma-separated list of Nx proj
 [ ! -e "$TMP/gh.calls" ] || fail "$name (--projects vacío): llamó a gh"
 [ ! -e "$TMP/pm.calls" ] || fail "$name (--projects vacío): llamó a pm"
 
+for v47 in , ,,; do
+  run_review "$PR_CODE" test --projects "$v47"
+  [ "$rc" = 2 ] || fail "$name (--projects $v47): exit=$rc, esperado 2: [$err]"
+  case "$err" in "th-review: --projects requires a comma-separated list of Nx projects"*) ;; *) fail "$name (--projects $v47): err=[$err]" ;; esac
+  [ ! -e "$TMP/gh.calls" ] || fail "$name (--projects $v47): llamó a gh"
+  [ ! -e "$TMP/pm.calls" ] || fail "$name (--projects $v47): llamó a pm"
+done
+
 run_review "$PR_CODE" test --projects -x
 [ "$rc" = 2 ] || fail "$name (--projects -x): exit=$rc, esperado 2: [$err]"
 case "$err" in "th-review: invalid project list: -x"*) ;; *) fail "$name (--projects -x): err=[$err]" ;; esac

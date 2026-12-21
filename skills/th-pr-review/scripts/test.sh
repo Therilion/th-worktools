@@ -160,7 +160,11 @@ review_test() {
         shift 2 ;;
       --projects)
         { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--projects requires a comma-separated list of Nx projects"
-        case "$2" in -*) bad_usage "invalid project list: $2" ;; esac
+        case "$2" in
+          -*) bad_usage "invalid project list: $2" ;;
+          *[!,]*) ;;
+          *) bad_usage "--projects requires a comma-separated list of Nx projects" ;;
+        esac
         projects_arg="$2"
         shift 2 ;;
       --timeout)
