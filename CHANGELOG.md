@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.2](https://github.com/Therilion/th-worktools/compare/v0.3.1...v0.3.2) (2026-12-21)
+
+
+### Features
+
+* **th-pr-review:** add --projects to test ([#74](https://github.com/Therilion/th-worktools/issues/74)) ([1470590](https://github.com/Therilion/th-worktools/commit/1470590e351f588a94b1cd04203dfd3a2512ffbc))
+* **th-pr-review:** read linked GitHub issues and trim Jira output ([#71](https://github.com/Therilion/th-worktools/issues/71)) ([5fba0b4](https://github.com/Therilion/th-worktools/commit/5fba0b4fc78816d6f2ec2f9d19ed7c0849a3bbaf))
+* **th-pr-review:** report test results per Nx project ([#73](https://github.com/Therilion/th-worktools/issues/73)) ([86cd5bf](https://github.com/Therilion/th-worktools/commit/86cd5bf1689497cc1265442adb1c3937956479b5))
+* **th-pr-review:** report whether the PR diff changed in start ([#69](https://github.com/Therilion/th-worktools/issues/69)) ([dca8777](https://github.com/Therilion/th-worktools/commit/dca8777b51ccd39cf8fca981e19a7d99da47d346))
+* update PR worktrees in place for re-reviews ([#67](https://github.com/Therilion/th-worktools/issues/67)) ([2b25ef8](https://github.com/Therilion/th-worktools/commit/2b25ef88f82486c785492a0ba332a3de5003cafd))
+
+
+### Bug Fixes
+
+* mask credentials in unsupported origin URL errors ([#70](https://github.com/Therilion/th-worktools/issues/70)) ([d713ae3](https://github.com/Therilion/th-worktools/commit/d713ae370c3cbb5abfdd7581bf9361ef02a7ad4a))
+* **th-pr-review:** explain GitHub review rejections in publish ([#72](https://github.com/Therilion/th-worktools/issues/72)) ([64d0fa1](https://github.com/Therilion/th-worktools/commit/64d0fa1f35f9f8f68a164d9cd52265d9928a7630))
+
 ## [0.3.1](https://github.com/Therilion/th-worktools/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
