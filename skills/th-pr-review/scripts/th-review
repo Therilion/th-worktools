@@ -44,13 +44,13 @@ test     Install dependencies and run tests for a same-repo PR, returning a shor
   --script <name>  Run package.json script <name> instead of nx affected / test.
   --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run the tests.
-  --json           Write one JSON object to stdout: {exit, seconds, log, mutated, timed_out, failures} (or dry-run plan).
+  --json           Write one JSON object to stdout: {exit, seconds, log, mutated, timed_out, failures, projects (nx affected)} (or dry-run plan).
 
 mutate   Run Stryker mutation testing on JS/TS diff lines for a same-repo PR (dry-run unless --yes).
   --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
   --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run Stryker.
-  --json           Write one JSON object to stdout: {score, killed, survived, no_coverage, timeout, timed_out, mutated, survivors} (or dry-run plan).
+  --json           Write one JSON object to stdout: {score, killed, survived, no_coverage, timeout, timed_out, mutated, survivors, no_coverage_mutants} (or dry-run plan).
 
 restore  Reset code/ to the PR commit and clean untracked files, keeping ignored files (dry-run unless --yes).
   --yes            Actually reset and clean code/.

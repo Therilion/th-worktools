@@ -45,6 +45,45 @@ case "${1:-}" in
     fi
     ;;
   test|exec|run)
+    nx_sub=0
+    graph_out=""
+    if [ "${1:-}" = exec ]; then
+      for arg in "$@"; do
+        case "$arg" in
+          --graph=*)
+            nx_sub=graph
+            graph_out="${arg#--graph=}"
+            ;;
+        esac
+      done
+      if [ "$nx_sub" = 0 ]; then
+        case " $* " in
+          *" nx show projects "*) nx_sub=projects ;;
+        esac
+      fi
+    fi
+    if [ "$nx_sub" = projects ]; then
+      printf 'NX_NO_CLOUD=%s NX_DAEMON=%s\n' "${NX_NO_CLOUD:-}" "${NX_DAEMON:-}" >> "$TMP/pm.envs"
+      [ ! -f "$TMP/pm.nx.projects.out" ] || cat "$TMP/pm.nx.projects.out"
+      [ ! -f "$TMP/pm.nx.projects.err" ] || cat "$TMP/pm.nx.projects.err" >&2
+      if [ -f "$TMP/pm.nx.projects.sleep" ]; then
+        sleep "$(cat "$TMP/pm.nx.projects.sleep")"
+      fi
+      if [ -f "$TMP/pm.nx.projects.rc" ]; then
+        exit "$(cat "$TMP/pm.nx.projects.rc")"
+      fi
+      exit 0
+    elif [ "$nx_sub" = graph ]; then
+      printf 'NX_NO_CLOUD=%s NX_DAEMON=%s\n' "${NX_NO_CLOUD:-}" "${NX_DAEMON:-}" >> "$TMP/pm.envs"
+      if [ -f "$TMP/pm.nx.graph.json" ] && [ -n "$graph_out" ]; then
+        mkdir -p "$(dirname "$graph_out")"
+        cp "$TMP/pm.nx.graph.json" "$graph_out"
+      fi
+      if [ -f "$TMP/pm.nx.graph.rc" ]; then
+        exit "$(cat "$TMP/pm.nx.graph.rc")"
+      fi
+      exit 0
+    fi
     phase=test
     if [ -f "$TMP/pm.test.touch" ]; then
       while IFS= read -r f; do
@@ -133,6 +172,8 @@ reset_fakes() {
     "$TMP/pm.install.sleep" "$TMP/pm.install.hang" "$TMP/pm.install.after" "$TMP/pm.install.child_pid" \
     "$TMP/pm.test.out" "$TMP/pm.test.err" "$TMP/pm.test.rc" "$TMP/pm.test.touch" \
     "$TMP/pm.test.sleep" "$TMP/pm.test.hang" "$TMP/pm.test.after" "$TMP/pm.test.child_pid" "$TMP/pm.test.hang_noterm" \
+    "$TMP/pm.nx.projects.out" "$TMP/pm.nx.projects.err" "$TMP/pm.nx.projects.rc" "$TMP/pm.nx.projects.sleep" \
+    "$TMP/pm.nx.graph.json" "$TMP/pm.nx.graph.rc" \
     "$HOME/.config/th-worktools/review.conf"
 }
 
@@ -649,9 +690,13 @@ run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (pnpm): exit=$rc, esperado 0: [$err]"
 expected_pnpm_nx="NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static"
 case "$err" in *"th-review: running tests ($expected_pnpm_nx)"*) ;; *) fail "$name (pnpm progress): [$err]" ;; esac
-expected_calls18="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
+expected_calls18="$(printf '%s\n' \
+  "pnpm install --frozen-lockfile" \
+  "pnpm exec nx show projects --affected --base=$base18 --head=HEAD --json" \
+  "pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --graph=$PR_DIR/nx-graph.json" \
+  "pnpm exec nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_calls18" ] || fail "$name (pnpm calls): [$(cat "$TMP/pm.calls")]"
-expected_envs18="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
+expected_envs18="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false" "NX_NO_CLOUD=true NX_DAEMON=false" "NX_NO_CLOUD=true NX_DAEMON=false")"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (pnpm envs): [$(cat "$TMP/pm.envs")]"
 
 # Variante npm (package-lock.json)
@@ -665,7 +710,11 @@ run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (npm): exit=$rc, esperado 0: [$err]"
 expected_npm_nx="NX_NO_CLOUD=true NX_DAEMON=false npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static"
 case "$err" in *"th-review: running tests ($expected_npm_nx)"*) ;; *) fail "$name (npm progress): [$err]" ;; esac
-expected_npm_calls18="$(printf '%s\n' "npm ci" "npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
+expected_npm_calls18="$(printf '%s\n' \
+  "npm ci" \
+  "npm exec --no -- nx show projects --affected --base=$base18 --head=HEAD --json" \
+  "npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --graph=$PR_DIR/nx-graph.json" \
+  "npm exec --no -- nx affected -t typecheck,lint,test --base=$base18 --head=HEAD --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_npm_calls18" ] || fail "$name (npm calls): [$(cat "$TMP/pm.calls")]"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs18" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
 pass "$name"
@@ -1268,4 +1317,337 @@ printf '%s' "$out" | jq -e '
     "  12:5  error  '"'"'x'"'"' is defined but never used  no-unused-vars"
   ]
 ' >/dev/null || fail "$name: JSON=[$out]"
+pass "$name"
+
+# 40. nx --yes --json reporta projects por proyecto afectado (in_diff, raíz más larga, configuración, estado)
+name="nx --yes --json devuelve projects con in_diff, tasks ordenadas, estado y llamadas de grafo"
+reset_fakes
+setup_pr_worktree 40
+printf 'lockfileVersion: 9.0\n' > "$TMP/repo-40/pnpm-lock.yaml"
+printf '{}\n' > "$TMP/repo-40/nx.json"
+git -C "$TMP/repo-40" add pnpm-lock.yaml nx.json
+git -C "$TMP/repo-40" commit -q -m "nx base"
+git -C "$TMP/repo-40" update-ref refs/remotes/origin/main HEAD
+git -C "$PR_CODE" reset -q --hard refs/remotes/origin/main
+
+mkdir -p "$PR_CODE/packages/a/sub" "$PR_CODE/packages/bb"
+printf 'export const sub = 1;\n' > "$PR_CODE/packages/a/sub/z.ts"
+printf 'export const bb = 1;\n' > "$PR_CODE/packages/bb/y.ts"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+base40="$(git -C "$PR_CODE" rev-parse refs/remotes/origin/main)"
+
+printf 'WARN  Ignoring something\n["root","c","b","a","a-sub"]\n' > "$TMP/pm.nx.projects.out"
+cat > "$TMP/pm.nx.graph.json" <<'JSON'
+{
+  "graph": {
+    "nodes": {
+      "root": { "data": { "root": "." } },
+      "a": { "data": { "root": "packages/a" } },
+      "a-sub": { "data": { "root": "packages/a/sub" } },
+      "b": { "data": { "root": "packages/b" } },
+      "bb": { "data": { "root": "packages/bb" } },
+      "c": { "data": { "root": "apps/c" } },
+      "lib": { "data": { "root": "packages/lib" } }
+    }
+  },
+  "tasks": {
+    "tasks": {
+      "a:test": { "target": { "project": "a", "target": "test" } },
+      "a:lint:ci": { "target": { "project": "a", "target": "lint" }, "configuration": "ci" },
+      "a:typecheck": { "target": { "project": "a", "target": "typecheck" } },
+      "b:test:ci": { "target": { "project": "b", "target": "test" }, "configuration": "ci" },
+      "b:lint": { "target": { "project": "b", "target": "lint" } },
+      "lib:build": { "target": { "project": "lib", "target": "build" } }
+    }
+  }
+}
+JSON
+printf '1\n' > "$TMP/pm.test.rc"
+{
+  printf '> nx run lib:build\n\n'
+  printf '> nx run a:typecheck  [local cache]\n\n'
+  printf '> nx run a:lint:ci\n\n'
+  printf '> nx run a:test\n\n'
+  printf '> nx run b:test:ci\n\n'
+  printf 'Failed tasks:\n\n'
+  printf -- '- b:test:ci\n'
+} > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+expected_projects40='[
+  {
+    "name": "a",
+    "in_diff": false,
+    "tasks": [
+      {"target": "typecheck", "status": "success"},
+      {"target": "lint", "status": "success"},
+      {"target": "test", "status": "success"}
+    ]
+  },
+  {
+    "name": "a-sub",
+    "in_diff": true,
+    "tasks": []
+  },
+  {
+    "name": "b",
+    "in_diff": false,
+    "tasks": [
+      {"target": "lint", "status": "unknown"},
+      {"target": "test", "status": "failed"}
+    ]
+  },
+  {
+    "name": "c",
+    "in_diff": false,
+    "tasks": []
+  },
+  {
+    "name": "root",
+    "in_diff": false,
+    "tasks": []
+  }
+]'
+printf '%s' "$out" | jq -e --argjson exp "$expected_projects40" '
+  .exit == 1 and .projects == $exp
+' >/dev/null || fail "$name: JSON=[$out]"
+expected_calls40="$(printf '%s\n' \
+  "pnpm install --frozen-lockfile" \
+  "pnpm exec nx show projects --affected --base=$base40 --head=HEAD --json" \
+  "pnpm exec nx affected -t typecheck,lint,test --base=$base40 --head=HEAD --graph=$PR_DIR/nx-graph.json" \
+  "pnpm exec nx affected -t typecheck,lint,test --base=$base40 --head=HEAD --output-style=static")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls40" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
+expected_envs40="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false" "NX_NO_CLOUD=true NX_DAEMON=false" "NX_NO_CLOUD=true NX_DAEMON=false")"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs40" ] || fail "$name: pm.envs=[$(cat "$TMP/pm.envs")]"
+grep -qxF 'WARN  Ignoring something' "$PR_DIR/nx-graph.log" || fail "$name: falta salida en nx-graph.log"
+! grep -q 'WARN  Ignoring something' "$PR_DIR/tests.log" || fail "$name: nx-graph.log se mezcló en tests.log"
+
+# Al tocar un archivo en la raíz (nx.json), root pasa a in_diff: true; packages/b-extra (sin nodo propio) no es de b
+printf '{"affected":{}}\n' > "$PR_CODE/nx.json"
+mkdir -p "$PR_CODE/packages/b-extra"
+printf 'export const x = 1;\n' > "$PR_CODE/packages/b-extra/x.ts"
+commit_fixtures
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (root diff): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  (.projects[] | select(.name == "root") | .in_diff) == true
+  and (.projects[] | select(.name == "a-sub") | .in_diff) == true
+  and (.projects[] | select(.name == "a") | .in_diff) == false
+  and (.projects[] | select(.name == "b") | .in_diff) == false
+' >/dev/null || fail "$name (root diff): JSON=[$out]"
+pass "$name"
+
+# 41. Timeout en la fase de test Nx deja en unknown las tareas con cabecera y sin fallo
+name="nx --yes --json con timeout en test deja en unknown las tareas con cabecera y sin fallo"
+reset_fakes
+setup_pr_worktree 41
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+mkdir -p "$PR_CODE/packages/a"
+printf 'export const a = 1;\n' > "$PR_CODE/packages/a/x.ts"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+printf '["a"]\n' > "$TMP/pm.nx.projects.out"
+cat > "$TMP/pm.nx.graph.json" <<'JSON'
+{
+  "graph": { "nodes": { "a": { "data": { "root": "packages/a" } } } },
+  "tasks": {
+    "tasks": {
+      "a:typecheck": { "target": { "project": "a", "target": "typecheck" } },
+      "a:lint": { "target": { "project": "a", "target": "lint" } },
+      "a:test": { "target": { "project": "a", "target": "test" } }
+    }
+  }
+}
+JSON
+{
+  printf '> nx run a:typecheck\n\n'
+  printf '> nx run a:lint\n\n'
+  printf '> nx run a:test\n\n'
+  printf 'Failed tasks:\n\n'
+  printf -- '- a:lint\n'
+} > "$TMP/pm.test.out"
+: > "$TMP/pm.test.hang"
+
+run_review "$PR_CODE" test --timeout 2 --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .exit == 124
+  and .timed_out == true
+  and .projects == [
+    {
+      "name": "a",
+      "in_diff": true,
+      "tasks": [
+        {"target": "typecheck", "status": "unknown"},
+        {"target": "lint", "status": "failed"},
+        {"target": "test", "status": "unknown"}
+      ]
+    }
+  ]
+' >/dev/null || fail "$name: JSON=[$out]"
+if [ -f "$TMP/pm.test.child_pid" ]; then
+  child_pid="$(cat "$TMP/pm.test.child_pid")"
+  if kill -0 "$child_pid" 2>/dev/null; then
+    kill -KILL "$child_pid" 2>/dev/null || true
+    fail "$name: hijo sleep ($child_pid) sigue vivo"
+  fi
+fi
+pass "$name"
+
+# 42. fallos o timeout en show projects / --graph / merge-base -> projects null
+name="nx show projects o --graph con fallo, JSON roto o timeout devuelve projects null"
+reset_fakes
+setup_pr_worktree 42
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+
+printf '1\n' > "$TMP/pm.nx.projects.rc"
+printf '["a"]\n' > "$TMP/pm.nx.projects.out"
+printf '1\n' > "$TMP/pm.test.rc"
+printf 'FAIL src/a.test.ts\n' > "$TMP/pm.test.out"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (rc=1): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .exit == 1 and .projects == null and (.failures | any(. == "FAIL src/a.test.ts"))
+' >/dev/null || fail "$name (rc=1): JSON=[$out]"
+
+rm -f "$TMP/pm.nx.projects.rc" "$TMP/pm.test.rc"
+printf '{"not":"an array"}\n' > "$TMP/pm.nx.projects.out"
+printf 'all good\n' > "$TMP/pm.test.out"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (no array): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0 and .projects == null' >/dev/null || fail "$name (no array): JSON=[$out]"
+
+# graph con rc=1 -> projects null
+printf '["a"]\n' > "$TMP/pm.nx.projects.out"
+printf '1\n' > "$TMP/pm.nx.graph.rc"
+printf '{"graph":{"nodes":{}},"tasks":{"tasks":{}}}\n' > "$TMP/pm.nx.graph.json"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (graph rc=1): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0 and .projects == null' >/dev/null || fail "$name (graph rc=1): JSON=[$out]"
+
+# graph que escribe JSON roto ({) -> projects null
+rm -f "$TMP/pm.nx.graph.rc"
+printf '{' > "$TMP/pm.nx.graph.json"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (graph inválido): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0 and .projects == null' >/dev/null || fail "$name (graph inválido): JSON=[$out]"
+
+# show projects que supera --timeout -> projects null, exit 124, timed_out true, sin --graph ni test
+rm -f "$TMP/pm.calls"
+printf '10\n' > "$TMP/pm.nx.projects.sleep"
+printf '{"graph":{"nodes":{"a":{"data":{"root":"packages/a"}}}},"tasks":{"tasks":{}}}\n' > "$TMP/pm.nx.graph.json"
+run_review "$PR_CODE" test --timeout 2 --yes --json
+[ "$rc" = 0 ] || fail "$name (projects timeout): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .exit == 124 and .timed_out == true and .projects == null
+' >/dev/null || fail "$name (projects timeout): JSON=[$out]"
+if grep -qE -- '--graph=|--output-style=static' "$TMP/pm.calls"; then
+  fail "$name (projects timeout): lanzó --graph o test tras agotar el plazo: [$(cat "$TMP/pm.calls")]"
+fi
+
+# merge-base inexistente -> projects null y aviso por stderr
+rm -f "$TMP/pm.nx.projects.sleep"
+git -C "$PR_CODE" checkout -q --orphan orphan-42
+git -C "$PR_CODE" commit -q -m "orphan"
+git -C "$PR_CODE" branch -M "review/pr-42"
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (sin merge-base): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '.exit == 0 and .projects == null' >/dev/null || fail "$name (sin merge-base): JSON=[$out]"
+case "$err" in
+  *"no merge base"*) ;;
+  *) fail "$name (sin merge-base): faltó aviso en stderr=[$err]" ;;
+esac
+pass "$name"
+
+# 43. Sin nx.json, con --script, en dry-run Nx y en texto sin --json: sin projects ni llamadas extra
+name="sin nx.json, con --script, en dry-run Nx y en texto sin --json no hay clave projects ni llamadas extra"
+reset_fakes
+setup_pr_worktree 43
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+printf '{"scripts":{"test":"vitest","custom":"vitest custom"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+
+# (a) dry-run Nx
+run_review "$PR_CODE" test --json
+[ "$rc" = 0 ] || fail "$name (dry-run Nx): exit=$rc: [$err]"
+printf '%s' "$out" | jq -e '.dry_run == true and (has("projects") | not)' >/dev/null || fail "$name (dry-run Nx): JSON=[$out]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (dry-run Nx): llamó a pm"
+
+# (b) texto sin --json en Nx
+run_review "$PR_CODE" test --yes
+[ "$rc" = 0 ] || fail "$name (texto Nx): exit=$rc: [$err]"
+[ -z "$out" ] || fail "$name (texto Nx): stdout no vacío: [$out]"
+if grep -qE 'show projects|--graph=' "$TMP/pm.calls"; then
+  fail "$name (texto Nx): hizo llamadas extra: [$(cat "$TMP/pm.calls")]"
+fi
+
+# (c) --script con nx.json
+rm -f "$TMP/pm.calls"
+run_review "$PR_CODE" test --script custom --yes --json
+[ "$rc" = 0 ] || fail "$name (--script): exit=$rc: [$err]"
+printf '%s' "$out" | jq -e 'has("projects") | not' >/dev/null || fail "$name (--script): JSON=[$out]"
+if grep -qE 'show projects|--graph=' "$TMP/pm.calls"; then
+  fail "$name (--script): hizo llamadas extra: [$(cat "$TMP/pm.calls")]"
+fi
+
+# (d) sin nx.json
+rm -f "$PR_CODE/nx.json" "$TMP/pm.calls"
+commit_fixtures
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name (sin nx.json): exit=$rc: [$err]"
+printf '%s' "$out" | jq -e 'has("projects") | not' >/dev/null || fail "$name (sin nx.json): JSON=[$out]"
+if grep -qE 'show projects|--graph=' "$TMP/pm.calls"; then
+  fail "$name (sin nx.json): hizo llamadas extra: [$(cat "$TMP/pm.calls")]"
+fi
+pass "$name"
+
+# 44. failures sin OSC 8 (BEL ni ESC\) ni CR en la cola de 20 líneas, conservando texto del enlace y tests.log intacto
+name="failures quita OSC 8 (BEL y ESC\\) y CR en la cola de 20 líneas conservando texto visible y tests.log"
+reset_fakes
+setup_pr_worktree 44
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+printf '1\n' > "$TMP/pm.test.rc"
+esc44="$(printf '\033')"
+bel44="$(printf '\007')"
+{
+  for i in $(seq 1 5); do printf 'head %d\n' "$i"; done
+  printf 'see %s]8;;https://example.com/a%slink bel%s]8;;%s here\r\n' "$esc44" "$bel44" "$esc44" "$bel44"
+  printf 'see %s]8;;https://example.com/b%s\\link st%s]8;;%s\\ here\r\n' "$esc44" "$esc44" "$esc44" "$esc44"
+  printf '%s(Bplain %s[>4;2mmode\tkept\r\n' "$esc44" "$esc44"
+  printf 'spin1\rspin2\r\n'
+  for i in $(seq 1 16); do printf 'tail %d\r\n' "$i"; done
+} > "$TMP/pm.test.out"
+
+run_review "$PR_CODE" test --yes --json
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e '
+  .exit == 1
+  and (.failures | any(. == "see link bel here"))
+  and (.failures | any(. == "see link st here"))
+  and (.failures | any(. == "plain mode\tkept"))
+  and (.failures | any(. == "spin1spin2"))
+  and (.failures | all(contains("\u001b") | not))
+  and (.failures | all(contains("\u0007") | not))
+  and (.failures | all(contains("\r") | not))
+' >/dev/null || fail "$name: JSON=[$out]"
+grep -q "${esc44}(B" "$PR_DIR/tests.log" || fail "$name: tests.log perdió ESC(B"
+grep -q "${esc44}\[>4;2m" "$PR_DIR/tests.log" || fail "$name: tests.log perdió ESC[>4;2m"
+grep -q "${esc44}\]8;;https://example.com/a${bel44}" "$PR_DIR/tests.log" || fail "$name: tests.log perdió OSC 8 BEL"
+grep -q "${esc44}\]8;;https://example.com/b${esc44}\\\\" "$PR_DIR/tests.log" || fail "$name: tests.log perdió OSC 8 ST"
+grep -q $'\r' "$PR_DIR/tests.log" || fail "$name: tests.log perdió CR"
 pass "$name"

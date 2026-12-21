@@ -2,26 +2,138 @@
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 # shellcheck disable=SC2154 # variables set by resolve_pr_worktree
 
-# Prints the tests' part of log $2 (from byte $1) without ANSI codes (nx forces color on runners) or blank lines.
+# Prints the tests' part of log $2 (from byte $1) without ANSI/OSC 8/control codes (except tab and newline) or blank lines.
 test_output() {
-  local esc
+  local esc bel cr
   esc="$(printf '\033')"
-  tail -c +"$1" "$2" | LC_ALL=C sed -e "s/$esc\[[0-9;?]*[A-Za-z]//g" -e '/^[[:space:]]*$/d'
+  bel="$(printf '\007')"
+  cr="$(printf '\r')"
+  tail -c +"$1" "$2" | LC_ALL=C sed -E \
+    -e "s/${esc}\][^${bel}${esc}]*(${bel}|${esc}\\\\)//g" \
+    -e "s/${esc}\[[0-?]*[ -/]*[@-~]//g" \
+    -e "s/${esc}[()][A-Za-z0-9]//g" \
+    -e "s/${cr}//g" | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed -e '/^[[:space:]]*$/d'
+}
+
+# Extracts Nx's 'Failed tasks:' block from stdin.
+nx_failed_tasks() {
+  LC_ALL=C awk '
+    /^[ \t]*Failed tasks:[ \t\r]*$/ { in_ft = 1; print; next }
+    in_ft && /^[ \t]*- / { print; next }
+    { in_ft = 0 }
+  '
 }
 
 # Emits Nx's 'Failed tasks:' block, failure marker lines (cap 50, excluding eslint's '✖ N problems (0 errors' summaries) and, when test_rc != 0, the last 20 lines of the test portion of $1 (from byte $2+1).
 emit_failures() {
   local log_file="$1" install_bytes="$2" test_rc="$3"
   local offset=$((install_bytes + 1))
-  test_output "$offset" "$log_file" | LC_ALL=C awk '
-    /^[ \t]*Failed tasks:[ \t\r]*$/ { in_ft = 1; print; next }
-    in_ft && /^[ \t]*- / { print; next }
-    { in_ft = 0 }
-  ' || true
+  test_output "$offset" "$log_file" | nx_failed_tasks || true
   test_output "$offset" "$log_file" | LC_ALL=C grep -a -F -e FAIL -e '✗' -e '✖' -e '×' -e '●' -e 'not ok' -e 'Error:' -e 'error TS' -e '  error  ' | LC_ALL=C grep -a -v -E '✖ [0-9]+ problems? \(0 errors' | head -n 50 || true
   if [ "$test_rc" -ne 0 ]; then
     test_output "$offset" "$log_file" | tail -n 20 || true
   fi
+}
+
+# Builds the JSON array for .projects from the first $7 bytes of Nx log $1 (show projects output), graph $2,
+# git diff against $3, and test log $4 (offset $5, timed_out $6).
+build_nx_projects_json() {
+  local nx_graph_log="$1" nx_graph_file="$2" base_sha="$3" log_file="$4" install_bytes="$5" timed_out_json="$6" proj_bytes="$7"
+  local offset=$((install_bytes + 1)) nx_tmp mb="" out=""
+  { [ -f "$nx_graph_log" ] && [ -r "$nx_graph_log" ] && [ -f "$nx_graph_file" ] && [ -r "$nx_graph_file" ]; } || { echo null; return 0; }
+
+  nx_tmp="$(mktemp -d "${TMPDIR:-/tmp}/th-nx.XXXXXX" 2>/dev/null)" || { echo null; return 0; }
+  if ! mb="$(git -C "$pr_code_dir" merge-base "$base_sha" HEAD 2>/dev/null)"; then
+    echo "th-review: warning: no merge base between $base_sha and HEAD; omitting projects" >&2
+    rm -rf "$nx_tmp"
+    echo null
+    return 0
+  fi
+  if ! git -C "$pr_code_dir" -c core.quotePath=false diff -z --name-only --no-renames "$mb" HEAD > "$nx_tmp/diff" 2>/dev/null; then
+    echo "th-review: warning: git diff failed; omitting projects" >&2
+    rm -rf "$nx_tmp"
+    echo null
+    return 0
+  fi
+  head -c "$proj_bytes" "$nx_graph_log" > "$nx_tmp/projects" 2>/dev/null || : > "$nx_tmp/projects"
+  test_output "$offset" "$log_file" | nx_failed_tasks > "$nx_tmp/failed" || true
+  test_output "$offset" "$log_file" | LC_ALL=C awk '/^> nx run [^ \t]+/ { print $4 }' > "$nx_tmp/headers" || true
+
+  out="$(jq -cn \
+    --argjson timed_out "$timed_out_json" \
+    --rawfile proj_log "$nx_tmp/projects" \
+    --rawfile graph_raw "$nx_graph_file" \
+    --rawfile diff_raw "$nx_tmp/diff" \
+    --rawfile failed_raw "$nx_tmp/failed" \
+    --rawfile headers_raw "$nx_tmp/headers" \
+    '
+      ($proj_log
+        | split("\n")
+        | map(sub("\r$"; ""))
+        | map(select(startswith("[")))
+        | map(try fromjson catch null)
+        | map(select(type == "array" and all(type == "string")))
+        | if length == 0 then null else .[-1] end
+      ) as $proj_names
+      | (try ($graph_raw | fromjson) catch null) as $g
+      | if ($proj_names == null)
+           or ($g | type != "object")
+           or ($g.graph | type != "object")
+           or ($g.graph.nodes | type != "object")
+           or ($g.tasks | type != "object")
+           or ($g.tasks.tasks | type != "object")
+        then null
+        else
+          [ $g.graph.nodes | to_entries[]
+            | select((.value | type == "object") and (.value.data | type == "object") and (.value.data.root | type == "string") and ((.value.data.root | length) > 0))
+            | {
+                name: .key,
+                root: .value.data.root,
+                rank: (if .value.data.root == "." then 0 else (.value.data.root | length) end)
+              }
+          ] as $nodes
+          | (reduce ($diff_raw | split("\u0000") | map(select(length > 0)))[] as $f (
+              {};
+              ([ $nodes[] | select(.root as $r | $r == "." or ($f | startswith($r + "/"))) ] | max_by(.rank)) as $owner
+              | if $owner != null then . + {($owner.name): true} else . end
+            )) as $in_diff
+          | (reduce ($failed_raw | split("\n") | map(select(test("^[ \\t]*- ")) | sub("^[ \\t]*-[ \\t]*"; "") | sub("[ \\t\\r]*$"; "")) | map(select(length > 0)))[] as $k ({}; . + {($k): true})) as $failed
+          | (reduce ($headers_raw | split("\n") | map(select(length > 0)))[] as $k ({}; . + {($k): true})) as $headers
+          | (reduce ($g.tasks.tasks | to_entries[]
+              | select(
+                  (.value | type == "object")
+                  and (.value.target | type == "object")
+                  and (.value.target.project | type == "string")
+                  and (.value.target.target | type == "string")
+                  and (.value.target.target == "typecheck" or .value.target.target == "lint" or .value.target.target == "test")
+                )) as $e (
+              {};
+              .[$e.value.target.project][$e.value.target.target] = $e.key
+            )) as $task_ids
+          | [ ($proj_names | sort)[] as $p |
+              {
+                name: $p,
+                in_diff: ($in_diff[$p] // false),
+                tasks: [
+                  ("typecheck", "lint", "test") as $t
+                  | ($task_ids[$p][$t] // null) as $id
+                  | select($id != null)
+                  | {
+                      target: $t,
+                      status: (
+                        if $failed[$id] then "failed"
+                        elif ($headers[$id] and ($timed_out | not)) then "success"
+                        else "unknown"
+                        end
+                      )
+                    }
+                ]
+              }
+            ]
+        end
+    ' 2>/dev/null || echo null)"
+  rm -rf "$nx_tmp"
+  printf '%s\n' "${out:-null}"
 }
 
 # Returns 0 if $1/package.json defines a non-empty string .scripts[$2].
@@ -149,6 +261,27 @@ review_test() {
     { [ -f "$pr_code_dir/node_modules/.bin/nx" ] && [ -x "$pr_code_dir/node_modules/.bin/nx" ]; } || die 4 "nx is not installed in this repo (node_modules/.bin/nx)"
   fi
 
+  local nx_graph_log="$pr_dir/nx-graph.log" nx_graph_file="$pr_dir/nx-graph.json"
+  local nx_meta_ok=0 nx_proj_bytes=0
+  if [ "$need_nx_bin" = 1 ] && [ "$json" = 1 ]; then
+    local nx_prefix=() nx_proj_rc=0 nx_graph_rc=0
+    if [ "$pm" = pnpm ]; then
+      nx_prefix=("$pm" exec nx)
+    else
+      nx_prefix=("$pm" exec --no -- nx)
+    fi
+    { : > "$nx_graph_log"; } 2>/dev/null || true
+    rm -f "$nx_graph_file"
+    run_with_deadline "$nx_graph_log" env "${test_env[@]}" "${nx_prefix[@]}" show projects --affected "--base=$base_sha" --head=HEAD --json || nx_proj_rc=$?
+    nx_proj_bytes="$(wc -c < "$nx_graph_log" | tr -d '[:space:]')" || nx_proj_bytes=0
+    if [ "$nx_proj_rc" = 0 ] && [ "$run_timed_out" = 0 ]; then
+      run_with_deadline "$nx_graph_log" env "${test_env[@]}" "${nx_prefix[@]}" affected -t "typecheck,lint,test" "--base=$base_sha" --head=HEAD "--graph=$nx_graph_file" || nx_graph_rc=$?
+      if [ "$nx_graph_rc" = 0 ] && [ "$run_timed_out" = 0 ]; then
+        nx_meta_ok=1
+      fi
+    fi
+  fi
+
   echo "th-review: running tests ($test_cmd)" >&2
   test_start="$SECONDS"
   if [ ${#test_env[@]} -gt 0 ]; then
@@ -166,8 +299,26 @@ review_test() {
   fi
 
   if [ "$json" = 1 ]; then
-    emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -R . | jq -s --argjson exit "$test_rc" --argjson seconds "$seconds" --arg log "$log_file" --argjson mutated "$mutated" --argjson timed_out "$timed_out" \
-      '{exit: $exit, seconds: $seconds, log: $log, mutated: $mutated, timed_out: $timed_out, failures: .}'
+    local has_projects_json=false projects_tmp="" jq_rc=0
+    projects_tmp="$(mktemp "${TMPDIR:-/tmp}/th-projects.XXXXXX")" || die 1 "cannot create temporary file"
+    printf 'null\n' > "$projects_tmp"
+    if [ "$need_nx_bin" = 1 ]; then
+      has_projects_json=true
+      if [ "$nx_meta_ok" = 1 ]; then
+        build_nx_projects_json "$nx_graph_log" "$nx_graph_file" "$base_sha" "$log_file" "$install_bytes" "$timed_out" "$nx_proj_bytes" > "$projects_tmp"
+      fi
+    fi
+    emit_failures "$log_file" "$install_bytes" "$test_rc" | jq -R . | jq -s \
+      --argjson exit "$test_rc" \
+      --argjson seconds "$seconds" \
+      --arg log "$log_file" \
+      --argjson mutated "$mutated" \
+      --argjson timed_out "$timed_out" \
+      --argjson has_projects "$has_projects_json" \
+      --slurpfile projects "$projects_tmp" \
+      '{exit: $exit, seconds: $seconds, log: $log, mutated: $mutated, timed_out: $timed_out, failures: .} + (if $has_projects then {projects: $projects[0]} else {} end)' || jq_rc=$?
+    rm -f "$projects_tmp"
+    [ "$jq_rc" = 0 ] || exit "$jq_rc"
   else
     if [ "$timed_out" = true ]; then
       echo "th-review: tests timed out after ${timeout_s}s; log: $log_file" >&2
