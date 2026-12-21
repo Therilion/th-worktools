@@ -143,7 +143,7 @@ Revisa un PR de GitHub abierto con `th-wt pr`: genera un informe local (`report.
 | `start [--base <rama>] [--json]` | Abre la revisión actual o versiona la anterior (`report.v<K>.md`, `comments.v<K>.md`) en `state.json` cuando cambia el PR, la base o ya se publicó (sin red) |
 | `draft [--base <rama>] [--json]` | Valida `comments.md` contra el diff local, avisa por longitud, actualiza `state.json` y guarda `comments.draft.md` (sin red) |
 | `publish [--pending] [--yes] [--json]` | Compara `comments.md` con `comments.draft.md`, consulta el PR y muestra el plan o publica la review (`--pending` la deja como borrador en GitHub) |
-| `test [--base <rama>] [--script <nombre>] [--timeout <s>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx, `nx affected -t typecheck,lint,test`), con la salida en `tests.log` y un resumen corto |
+| `test [--base <rama>] [--script <nombre> \| --projects <p,…>] [--timeout <s>] [--yes] [--json]` | Instala dependencias y ejecuta los tests de un PR del propio repo (rechaza forks; en monorepos Nx, `nx affected -t typecheck,lint,test`), con la salida en `tests.log` y un resumen corto |
 | `mutate [--base <rama>] [--timeout <s>] [--yes] [--json]` | Instala dependencias y ejecuta StrykerJS solo sobre las líneas cambiadas de un PR del propio repo (rechaza forks), con el informe en `mutation.json` y el score y los supervivientes como resumen |
 | `restore [--yes] [--json]` | Lista los cambios locales en `code/` o restaura el worktree al commit del PR (conservando lo ignorado y `.codegraph/`), pensado tras mutaciones manuales |
 

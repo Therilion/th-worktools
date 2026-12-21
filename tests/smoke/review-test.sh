@@ -849,6 +849,15 @@ esac
 [ -z "$out" ] || fail "$name: stdout no vacío: [$out]"
 [ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name: pm.calls=[$(cat "$TMP/pm.calls")]"
 [ "$(cat "$PR_DIR/tests.log")" = "install ok line" ] || fail "$name: tests.log=[$(cat "$PR_DIR/tests.log")]"
+# Con --projects (nx run-many) se exige igual
+rm -f "$TMP/pm.calls"
+run_review "$PR_CODE" test --projects a --yes --json
+[ "$rc" = 4 ] || fail "$name (--projects): exit=$rc, esperado 4: [$err]"
+case "$err" in
+  *"th-review: nx is not installed in this repo (node_modules/.bin/nx)") ;;
+  *) fail "$name (--projects): msg=[$err]" ;;
+esac
+[ "$(cat "$TMP/pm.calls")" = "pnpm install --frozen-lockfile" ] || fail "$name (--projects): pm.calls=[$(cat "$TMP/pm.calls")]"
 pass "$name"
 
 # 23. failures sin códigos ANSI ni líneas vacías (vitest bajo nx fuerza el color); tests.log intacto
@@ -1650,4 +1659,140 @@ grep -q "${esc44}\[>4;2m" "$PR_DIR/tests.log" || fail "$name: tests.log perdió 
 grep -q "${esc44}\]8;;https://example.com/a${bel44}" "$PR_DIR/tests.log" || fail "$name: tests.log perdió OSC 8 BEL"
 grep -q "${esc44}\]8;;https://example.com/b${esc44}\\\\" "$PR_DIR/tests.log" || fail "$name: tests.log perdió OSC 8 ST"
 grep -q $'\r' "$PR_DIR/tests.log" || fail "$name: tests.log perdió CR"
+pass "$name"
+
+# 45. --projects dry-run --json (con nx.json, con y sin origin/HEAD)
+name="--projects dry-run --json genera nx run-many y funciona sin origin/HEAD ni --base"
+reset_fakes
+setup_pr_worktree 45
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --projects a,b --json
+[ "$rc" = 0 ] || fail "$name (con origin/HEAD): exit=$rc, esperado 0: [$err]"
+[ -z "$err" ] || fail "$name (con origin/HEAD): stderr no vacío: [$err]"
+printf '%s' "$out" | jq -e '
+  .dry_run == true
+  and .install == "pnpm install --frozen-lockfile"
+  and .test == "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx run-many -t typecheck,lint,test --projects=a,b --output-style=static"
+  and (has("projects") | not)
+' >/dev/null || fail "$name (con origin/HEAD): JSON=[$out]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (con origin/HEAD): llamó a pm"
+
+git -C "$PR_CODE" symbolic-ref -d refs/remotes/origin/HEAD
+run_review "$PR_CODE" test --projects a,b --json
+[ "$rc" = 0 ] || fail "$name (sin origin/HEAD): exit=$rc, esperado 0: [$err]"
+[ -z "$err" ] || fail "$name (sin origin/HEAD): stderr no vacío: [$err]"
+printf '%s' "$out" | jq -e '
+  .dry_run == true
+  and .test == "NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx run-many -t typecheck,lint,test --projects=a,b --output-style=static"
+  and (has("projects") | not)
+' >/dev/null || fail "$name (sin origin/HEAD): JSON=[$out]"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (sin origin/HEAD): llamó a pm"
+pass "$name"
+
+# 46. --projects --yes --json en pnpm y npm
+name="--projects --yes --json ejecuta solo install y run-many (sin grafo) con NX_* solo en test y sin clave projects"
+reset_fakes
+setup_pr_worktree 46
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+
+run_review "$PR_CODE" test --projects a,b --yes --json
+[ "$rc" = 0 ] || fail "$name (pnpm): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 0
+  and (.seconds | type == "number")
+  and .log == $log
+  and .mutated == false
+  and .timed_out == false
+  and .failures == []
+  and (has("projects") | not)
+  and (keys_unsorted == ["exit","seconds","log","mutated","timed_out","failures"])
+' >/dev/null || fail "$name (pnpm): JSON=[$out]"
+expected_calls46_pnpm="$(printf '%s\n' \
+  "pnpm install --frozen-lockfile" \
+  "pnpm exec nx run-many -t typecheck,lint,test --projects=a,b --output-style=static")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls46_pnpm" ] || fail "$name (pnpm calls): [$(cat "$TMP/pm.calls")]"
+expected_envs46="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs46" ] || fail "$name (pnpm envs): [$(cat "$TMP/pm.envs")]"
+
+reset_fakes
+rm -rf "$PR_CODE/pnpm-lock.yaml" "$PR_CODE/node_modules"
+printf '{}\n' > "$PR_CODE/package-lock.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+
+run_review "$PR_CODE" test --projects a,b --yes --json
+[ "$rc" = 0 ] || fail "$name (npm): exit=$rc, esperado 0: [$err]"
+printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
+  .exit == 0
+  and (.seconds | type == "number")
+  and .log == $log
+  and .mutated == false
+  and .timed_out == false
+  and .failures == []
+  and (has("projects") | not)
+  and (keys_unsorted == ["exit","seconds","log","mutated","timed_out","failures"])
+' >/dev/null || fail "$name (npm): JSON=[$out]"
+expected_calls46_npm="$(printf '%s\n' \
+  "npm ci" \
+  "npm exec --no -- nx run-many -t typecheck,lint,test --projects=a,b --output-style=static")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls46_npm" ] || fail "$name (npm calls): [$(cat "$TMP/pm.calls")]"
+[ "$(cat "$TMP/pm.envs")" = "$expected_envs46" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
+pass "$name"
+
+# 47. --projects errores 2 sin llamar a gh ni al pm
+name="--projects sin nx.json, con --script o con valor inválido sale con 2 sin llamar a gh ni a pm"
+reset_fakes
+setup_pr_worktree 47
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{"scripts":{"test":"vitest"}}\n' > "$PR_CODE/package.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+
+run_review "$PR_CODE" test --projects a,b
+[ "$rc" = 2 ] || fail "$name (sin nx.json): exit=$rc, esperado 2: [$err]"
+[ "$err" = "th-review: --projects requires an Nx workspace (nx.json)" ] || fail "$name (sin nx.json): err=[$err]"
+[ ! -e "$TMP/gh.calls" ] || fail "$name (sin nx.json): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (sin nx.json): llamó a pm"
+
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+
+run_review "$PR_CODE" test --projects a,b --script test
+[ "$rc" = 2 ] || fail "$name (--projects --script): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --projects and --script cannot be used together"*) ;; *) fail "$name (--projects --script): err=[$err]" ;; esac
+[ ! -e "$TMP/gh.calls" ] || fail "$name (--projects --script): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--projects --script): llamó a pm"
+
+run_review "$PR_CODE" test --script test --projects a,b
+[ "$rc" = 2 ] || fail "$name (--script --projects): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --projects and --script cannot be used together"*) ;; *) fail "$name (--script --projects): err=[$err]" ;; esac
+[ ! -e "$TMP/gh.calls" ] || fail "$name (--script --projects): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--script --projects): llamó a pm"
+
+run_review "$PR_CODE" test --projects
+[ "$rc" = 2 ] || fail "$name (--projects sin valor): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --projects requires a comma-separated list of Nx projects"*) ;; *) fail "$name (--projects sin valor): err=[$err]" ;; esac
+[ ! -e "$TMP/gh.calls" ] || fail "$name (--projects sin valor): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--projects sin valor): llamó a pm"
+
+run_review "$PR_CODE" test --projects ""
+[ "$rc" = 2 ] || fail "$name (--projects vacío): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: --projects requires a comma-separated list of Nx projects"*) ;; *) fail "$name (--projects vacío): err=[$err]" ;; esac
+[ ! -e "$TMP/gh.calls" ] || fail "$name (--projects vacío): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--projects vacío): llamó a pm"
+
+run_review "$PR_CODE" test --projects -x
+[ "$rc" = 2 ] || fail "$name (--projects -x): exit=$rc, esperado 2: [$err]"
+case "$err" in "th-review: invalid project list: -x"*) ;; *) fail "$name (--projects -x): err=[$err]" ;; esac
+[ ! -e "$TMP/gh.calls" ] || fail "$name (--projects -x): llamó a gh"
+[ ! -e "$TMP/pm.calls" ] || fail "$name (--projects -x): llamó a pm"
 pass "$name"

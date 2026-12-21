@@ -19,7 +19,7 @@ usage() {
 Usage: th-review start [--base <branch>] [--json]
        th-review draft [--base <branch>] [--json]
        th-review publish [--pending] [--yes] [--json]
-       th-review test [--base <branch>] [--script <name>] [--timeout <s>] [--yes] [--json]
+       th-review test [--base <branch>] [--script <name> | --projects <p,…>] [--timeout <s>] [--yes] [--json]
        th-review mutate [--base <branch>] [--timeout <s>] [--yes] [--json]
        th-review restore [--yes] [--json]
        th-review [start|draft|publish|test|mutate|restore] -h | --help
@@ -42,6 +42,7 @@ publish  Compare comments.md against comments.draft.md and publish one GitHub re
 test     Install dependencies and run tests for a same-repo PR, returning a short summary (dry-run unless --yes).
   --base <branch>  Base branch for nx affected (default: local refs/remotes/origin/HEAD).
   --script <name>  Run package.json script <name> instead of nx affected / test.
+  --projects <p,…> Run only these comma-separated Nx projects (nx run-many) instead of nx affected.
   --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run the tests.
   --json           Write one JSON object to stdout: {exit, seconds, log, mutated, timed_out, failures, projects (nx affected)} (or dry-run plan).
