@@ -596,6 +596,58 @@ cmp -s "$TMP/st21.orig" "$PR_DIR/state.json" || fail "$name: modificó state.jso
 rm -f "$TMP/gh.api.err" "$TMP/gh.api.err_out"
 pass "$name"
 
+name="422 por review pendiente previa sale con 4, pide enviarla o borrarla en GitHub y deja state.json intacto"
+jq -n --arg oid "$head21" '{headRefOid: $oid, state: "OPEN"}' > "$TMP/gh.pr_view.json"
+printf 'gh: Unprocessable Entity (HTTP 422)\n' > "$TMP/gh.api.err"
+printf '{"message":"Unprocessable Entity","errors":["User can only have one pending review per pull request"]}\n' > "$TMP/gh.api.err_out"
+run_review "$PR_CODE" publish --yes
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"you already have a pending review on this PR"*) ;; *) fail "$name: falta guía pending: [$err]" ;; esac
+case "$err" in *"submit or delete it on GitHub"*) ;; *) fail "$name: falta submit/delete: [$err]" ;; esac
+case "$err" in *"one pending review per pull request"*) ;; *) fail "$name: falta texto GitHub: [$err]" ;; esac
+[ -z "$out" ] || fail "$name: escribió stdout: [$out]"
+cmp -s "$TMP/st21.orig" "$PR_DIR/state.json" || fail "$name: modificó state.json"
+rm -f "$TMP/gh.api.err" "$TMP/gh.api.err_out"
+pass "$name"
+
+name="422 por aprobar o pedir cambios en un PR propio sale con 4 y pide event: COMMENT"
+jq -n --arg oid "$head21" '{headRefOid: $oid, state: "OPEN"}' > "$TMP/gh.pr_view.json"
+printf 'gh: Unprocessable Entity (HTTP 422)\n' > "$TMP/gh.api.err"
+for gh_txt in \
+  "Review Can not approve your own pull request" \
+  "Review Can not request changes on your own pull request"; do
+  jq -n --arg t "$gh_txt" '{message: "Unprocessable Entity", errors: [$t]}' > "$TMP/gh.api.err_out"
+  run_review "$PR_CODE" publish --yes
+  [ "$rc" = 4 ] || fail "$name ($gh_txt): exit=$rc, esperado 4: [$err]"
+  case "$err" in *"you cannot approve or request changes on your own PR"*"event: COMMENT"*) ;; *) fail "$name ($gh_txt): falta guía: [$err]" ;; esac
+  case "$err" in *"$gh_txt"*) ;; *) fail "$name ($gh_txt): falta texto GitHub: [$err]" ;; esac
+  [ -z "$out" ] || fail "$name ($gh_txt): escribió stdout: [$out]"
+  cmp -s "$TMP/st21.orig" "$PR_DIR/state.json" || fail "$name ($gh_txt): modificó state.json"
+done
+rm -f "$TMP/gh.api.err" "$TMP/gh.api.err_out"
+pass "$name"
+
+name="422 desconocido con el head del PR movido añade los heads viejo y nuevo al mensaje de GitHub"
+new_head21="fedcba9876543210fedcba9876543210fedcba98"
+jq -n --arg oid "$new_head21" '{headRefOid: $oid, state: "OPEN"}' > "$TMP/gh.pr_view.json"
+printf 'gh: Unprocessable Entity (HTTP 422)\n' > "$TMP/gh.api.err"
+printf '{"message":"Validation Failed","errors":[{"message":"Line could not be resolved"}]}\n' > "$TMP/gh.api.err_out"
+run_review "$PR_CODE" publish --yes
+[ "$rc" = 4 ] || fail "$name (movido): exit=$rc, esperado 4: [$err]"
+case "$err" in *"Line could not be resolved"*"PR head moved since the draft: $head21 -> $new_head21"*) ;; *) fail "$name (movido): msg=[$err]" ;; esac
+[ -z "$out" ] || fail "$name (movido): escribió stdout: [$out]"
+cmp -s "$TMP/st21.orig" "$PR_DIR/state.json" || fail "$name (movido): modificó state.json"
+
+jq -n --arg oid "$head21" '{headRefOid: $oid, state: "OPEN"}' > "$TMP/gh.pr_view.json"
+run_review "$PR_CODE" publish --yes
+[ "$rc" = 4 ] || fail "$name (sin mover): exit=$rc, esperado 4: [$err]"
+case "$err" in *"Line could not be resolved"*) ;; *) fail "$name (sin mover): falta texto GitHub: [$err]" ;; esac
+case "$err" in *"PR head moved"*) fail "$name (sin mover): incluyó PR head moved: [$err]" ;; *) ;; esac
+[ -z "$out" ] || fail "$name (sin mover): escribió stdout: [$out]"
+cmp -s "$TMP/st21.orig" "$PR_DIR/state.json" || fail "$name (sin mover): modificó state.json"
+rm -f "$TMP/gh.api.err" "$TMP/gh.api.err_out"
+pass "$name"
+
 name="si gh api responde éxito pero falla leer html_url o escribir state.json sale con 1 avisando que la review se publicó"
 # 1) Respuesta de gh api sin html_url
 printf '{}\n' > "$TMP/gh.api.json"

@@ -229,7 +229,10 @@ Revalida `../comments.md`, lo compara con `../comments.draft.md` comentario por 
    - `confirm` es `true` si `(added + removed + edited) / max(comentarios_del_borrador, 1) > 0.3`, si `head_changed` es `true` o si el estado del PR no es `OPEN`. Cambiar `event` o `## Summary` no cuenta para el umbral del 30 %.
 6. Sin `--yes`: muestra el plan (por **stderr** en texto o por **stdout** con `--json`) y sale con `0` sin llamar a `gh api`.
 7. Con `--yes`: construye el payload JSON con `jq` (`commit_id` = `HEAD` del worktree, `body`, `comments` con `path`, `body`, `line`, `side: "RIGHT"`, más `start_line` y `start_side: "RIGHT"` en rangos; omite `event` con `--pending`) y lo envía con `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input -`.
-   - Si GitHub rechaza la petición (p. ej. `422` al aprobar tu propio PR o con una línea no resuelta), sale con `4` con el mensaje de GitHub y **no modifica `state.json`**.
+   - Si GitHub rechaza la petición (POST de la review con `gh api`; los errores de `gh pr view` no cambian), sale con `4` por **stderr** y **no modifica `state.json`**. Si la causa es conocida, antepone una explicación (con `<orig>` igual al mensaje anterior de `th-review` sin el prefijo `th-review: `):
+     - Review pendiente en el PR (contiene `one pending review per pull request`): `th-review: GitHub rejected the review: you already have a pending review on this PR; submit or delete it on GitHub, then run publish again (<orig>)`.
+     - PR propio con `APPROVE` o `REQUEST_CHANGES` (contiene `approve your own pull request` o `request changes on your own pull request`): `th-review: GitHub rejected the review: you cannot approve or request changes on your own PR; set event: COMMENT in comments.md, then run publish again (<orig>)`.
+     - Cualquier otro rechazo: si el head del PR avanzó desde el borrador (`head_changed: true`), añade los SHAs completos al mensaje original: `th-review: <orig> (PR head moved since the draft: <draft head sha> -> <PR headRefOid>)`; si no avanzó, mantiene `th-review: <orig>`.
    - Si tiene éxito, guarda en `state.json` `event` (`null` con `--pending`), `published` (`true`, o `false` con `--pending`) y `review_url`, e imprime la URL por **stderr**.
 
 **Salida sin `--json`:** escribe el plan (dry-run) o el resultado con la URL publicada en **stderr**.

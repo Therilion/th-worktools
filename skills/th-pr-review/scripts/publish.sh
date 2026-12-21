@@ -2,6 +2,27 @@
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 # shellcheck disable=SC2154 # variables set by resolve_pr_worktree, check_word_limits, read_state
 
+# Formats a GitHub review rejection message (<orig> without "th-review: "), explaining known 422 causes
+# or annotating unknown rejections when the PR head moved since the draft.
+format_publish_rejection() {
+  local orig="$1" head_changed="$2" draft_sha="$3" pr_sha="$4"
+  case "$orig" in
+    *"one pending review per pull request"*)
+      printf '%s\n' "GitHub rejected the review: you already have a pending review on this PR; submit or delete it on GitHub, then run publish again ($orig)"
+      ;;
+    *"approve your own pull request"*|*"request changes on your own pull request"*)
+      printf '%s\n' "GitHub rejected the review: you cannot approve or request changes on your own PR; set event: COMMENT in comments.md, then run publish again ($orig)"
+      ;;
+    *)
+      if [ "$head_changed" = true ]; then
+        printf '%s\n' "$orig (PR head moved since the draft: $draft_sha -> $pr_sha)"
+      else
+        printf '%s\n' "$orig"
+      fi
+      ;;
+  esac
+}
+
 review_publish() {
   local pending=0 yes=0 json=0
   while [ $# -gt 0 ]; do
@@ -142,7 +163,23 @@ review_publish() {
        + {comments: [.comments[] | {path: .path, body: .body, line: .line, side: "RIGHT"} + (if .start_line then {start_line: .start_line, start_side: "RIGHT"} else {} end)]}
       ')"
 
-    run_gh_capture "gh api failed" gh api -X POST "repos/$repo/pulls/$pr_num/reviews" --input - <<< "$payload"
+    local api_err_file api_rc=0 orig="" msg=""
+    api_err_file="$(mktemp "${TMPDIR:-/tmp}/th-gh.XXXXXX")" || die 1 "cannot create temporary file"
+    gh_out="$(
+      run_gh_capture "gh api failed" gh api -X POST "repos/$repo/pulls/$pr_num/reviews" --input - <<< "$payload" 2>"$api_err_file"
+      printf '%s' "$gh_out"
+    )" || api_rc=$?
+    if [ "$api_rc" != 0 ]; then
+      orig="$(cat "$api_err_file")"
+      rm -f "$api_err_file"
+      orig="${orig#th-review: }"
+      if [ "$api_rc" = 4 ]; then
+        msg="$(format_publish_rejection "$orig" "$head_changed" "$head_sha" "$pr_head_oid")"
+        die 4 "$msg"
+      fi
+      die "$api_rc" "$orig"
+    fi
+    rm -f "$api_err_file"
     if ! review_url="$(printf '%s' "$gh_out" | jq -er '.html_url | select(type == "string" and length > 0)' 2>/dev/null)"; then
       die 1 "review was posted (unknown url) but state.json was not updated; check GitHub before retrying"
     fi
