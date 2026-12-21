@@ -125,7 +125,7 @@ Replanteada el 2026-12-20 al probar la premisa original en el PR 70 de este repo
 ## 6. Definition of Done — v0.3.2
 
 - [ ] Las 7 historias (1a, 1b y 2 a 6) mergeadas en `main` con squash y título en Conventional Commits.
-- [ ] En cada historia: `shellcheck` (0.9.0 en CI), `tests/lint-skills.sh` y `tests/smoke.sh` en verde, en macOS y Ubuntu.
+- [ ] En cada historia: `shellcheck` (en CI, el de `ubuntu-latest`: 0.11.0 en 2026-12), `tests/lint-skills.sh` y `tests/smoke.sh` en verde, en macOS y Ubuntu.
 - [ ] `docs/th-worktree.md`, `docs/th-pr-review.md` y los `SKILL.md` afectados actualizados en la misma historia.
 - [ ] Cada idea implementada, borrada de `docs/ideas.md` (las de §4 ya están allí).
 - [ ] Tras la historia 6, mergear el PR de release-please: release `v0.3.2`.

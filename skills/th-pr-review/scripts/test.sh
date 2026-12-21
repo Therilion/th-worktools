@@ -145,7 +145,7 @@ has_pkg_script() {
 }
 
 review_test() {
-  local base_arg="" script_arg="" yes=0 json=0 timeout_s=540
+  local base_arg="" script_arg="" projects_arg="" yes=0 json=0 timeout_s=540
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)
@@ -157,6 +157,15 @@ review_test() {
         { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--script requires a script name"
         case "$2" in -*) bad_usage "invalid script name: $2" ;; esac
         script_arg="$2"
+        shift 2 ;;
+      --projects)
+        { [ $# -ge 2 ] && [ -n "$2" ]; } || bad_usage "--projects requires a comma-separated list of Nx projects"
+        case "$2" in
+          -*) bad_usage "invalid project list: $2" ;;
+          *[!,]*) ;;
+          *) bad_usage "--projects requires a comma-separated list of Nx projects" ;;
+        esac
+        projects_arg="$2"
         shift 2 ;;
       --timeout)
         [ $# -ge 2 ] || bad_usage "--timeout requires a whole number of seconds (0 = no limit)"
@@ -170,9 +179,11 @@ review_test() {
       *) bad_arg "$1" ;;
     esac
   done
+  { [ -z "$projects_arg" ] || [ -z "$script_arg" ]; } || bad_usage "--projects and --script cannot be used together"
 
   command -v gh >/dev/null || die 3 "missing dependency: gh"
   resolve_pr_worktree
+  { [ -z "$projects_arg" ] || [ -f "$pr_code_dir/nx.json" ]; } || die 2 "--projects requires an Nx workspace (nx.json)"
   require_same_repo_pr
 
   local deps_prefix=""
@@ -188,7 +199,7 @@ review_test() {
     resolve_base "$base_arg"
   fi
 
-  local test_env=() test_args=() need_nx_bin=0
+  local test_env=() test_args=() nx_prefix=() need_nx_bin=0 nx_affected=0
   if [ -f "$pr_code_dir/nx.json" ]; then
     test_env=(NX_NO_CLOUD=true NX_DAEMON=false)
   fi
@@ -196,13 +207,21 @@ review_test() {
     has_pkg_script "$pr_code_dir" "$script_arg" || die 4 "no script '$script_arg' in package.json"
     test_args=("$pm" run "$script_arg")
   elif [ -f "$pr_code_dir/nx.json" ]; then
-    [ -n "$base_sha" ] || resolve_base ""
+    local nx_subcmd=()
     need_nx_bin=1
-    if [ "$pm" = pnpm ]; then
-      test_args=("$pm" exec nx affected -t "typecheck,lint,test" "--base=$base_sha" --head=HEAD --output-style=static)
+    if [ -n "$projects_arg" ]; then
+      nx_subcmd=(run-many -t "typecheck,lint,test" "--projects=$projects_arg" --output-style=static)
     else
-      test_args=("$pm" exec --no -- nx affected -t "typecheck,lint,test" "--base=$base_sha" --head=HEAD --output-style=static)
+      [ -n "$base_sha" ] || resolve_base ""
+      nx_affected=1
+      nx_subcmd=(affected -t "typecheck,lint,test" "--base=$base_sha" --head=HEAD --output-style=static)
     fi
+    if [ "$pm" = pnpm ]; then
+      nx_prefix=("$pm" exec nx)
+    else
+      nx_prefix=("$pm" exec --no -- nx)
+    fi
+    test_args=("${nx_prefix[@]}" "${nx_subcmd[@]}")
   else
     has_pkg_script "$pr_code_dir" test || die 4 "no test script in package.json (pass --script <name>)"
     test_args=("$pm" test)
@@ -261,15 +280,32 @@ review_test() {
     { [ -f "$pr_code_dir/node_modules/.bin/nx" ] && [ -x "$pr_code_dir/node_modules/.bin/nx" ]; } || die 4 "nx is not installed in this repo (node_modules/.bin/nx)"
   fi
 
+  # nx run-many ignores unknown names ("No tasks were run", exit 0): check them first.
+  if [ -n "$projects_arg" ]; then
+    local nx_list nx_list_rc=0 unknown="" unknown_rc=0
+    nx_list="$(mktemp "${TMPDIR:-/tmp}/th-nx-list.XXXXXX")" || die 1 "cannot create temporary file"
+    run_with_deadline "$nx_list" env "${test_env[@]}" "${nx_prefix[@]}" show projects --json || nx_list_rc=$?
+    if [ "$run_timed_out" = 0 ]; then
+      if [ "$nx_list_rc" = 0 ]; then
+        unknown="$(jq -Rrs --arg want "$projects_arg" '
+          (split("\n") | map(sub("\r$"; "")) | map(select(startswith("[")))
+            | map(try fromjson catch null) | map(select(type == "array" and all(type == "string")))
+            | if length == 0 then error("no project list") else .[-1] end) as $known
+          | [$want | split(",")[] | select(length > 0) | select(. as $p | any($known[]; . == $p) | not)] | join(",")
+        ' "$nx_list" 2>/dev/null)" || unknown_rc=$?
+      fi
+      if [ "$nx_list_rc" != 0 ] || [ "$unknown_rc" != 0 ]; then
+        echo "th-review: warning: cannot list Nx projects; not checking --projects names" >&2
+      fi
+    fi
+    rm -f "$nx_list"
+    [ -z "$unknown" ] || die 2 "unknown Nx project(s): $unknown"
+  fi
+
   local nx_graph_log="$pr_dir/nx-graph.log" nx_graph_file="$pr_dir/nx-graph.json"
   local nx_meta_ok=0 nx_proj_bytes=0
-  if [ "$need_nx_bin" = 1 ] && [ "$json" = 1 ]; then
-    local nx_prefix=() nx_proj_rc=0 nx_graph_rc=0
-    if [ "$pm" = pnpm ]; then
-      nx_prefix=("$pm" exec nx)
-    else
-      nx_prefix=("$pm" exec --no -- nx)
-    fi
+  if [ "$nx_affected" = 1 ] && [ "$json" = 1 ]; then
+    local nx_proj_rc=0 nx_graph_rc=0
     { : > "$nx_graph_log"; } 2>/dev/null || true
     rm -f "$nx_graph_file"
     run_with_deadline "$nx_graph_log" env "${test_env[@]}" "${nx_prefix[@]}" show projects --affected "--base=$base_sha" --head=HEAD --json || nx_proj_rc=$?
@@ -302,7 +338,7 @@ review_test() {
     local has_projects_json=false projects_tmp="" jq_rc=0
     projects_tmp="$(mktemp "${TMPDIR:-/tmp}/th-projects.XXXXXX")" || die 1 "cannot create temporary file"
     printf 'null\n' > "$projects_tmp"
-    if [ "$need_nx_bin" = 1 ]; then
+    if [ "$nx_affected" = 1 ]; then
       has_projects_json=true
       if [ "$nx_meta_ok" = 1 ]; then
         build_nx_projects_json "$nx_graph_log" "$nx_graph_file" "$base_sha" "$log_file" "$install_bytes" "$timed_out" "$nx_proj_bytes" > "$projects_tmp"

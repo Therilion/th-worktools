@@ -12,7 +12,7 @@ Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antig
 ## Rules
 
 - Before calling a change done, run `shellcheck` on the scripts, `tests/lint-skills.sh` and `tests/smoke.sh` when it touches a script, anything under `skills/` or `tests/`, or CI. Skip them for changes only to `README.md`, `docs/`, `AGENTS.md` or `examples/config/`: no test reads those files.
-- CI runs shellcheck 0.9.0, which flags things a newer local version may not (e.g. SC2015 on `A && B || C`; write `{ A && B; } || C`). Write for 0.9.0, and if the local version differs, don't treat a local pass as proof.
+- CI runs the shellcheck preinstalled on `ubuntu-latest` (0.11.0 as of 2026-12; not pinned, so it changes with the runner image). It may flag things your local version does not (e.g. SC2015 on `A && B || C`, write `{ A && B; } || C`; SC2258 on bare commas in a `for` list, quote them). If the local version differs, don't treat a local pass as proof.
 - Never add real work data (organizations, repos, paths, tickets). The repo is public; `examples/config/` holds only fictitious values.
 - Nothing is written to the repos where the kit is used: everything lives in the kit, in `~/.config/th-worktools/` or in `~/.worktrees/`.
 - Scripts: `set -euo pipefail`, no interactive prompts, dry-run by default and `--yes` to execute. Messages go to stderr; `--json` writes a single object to stdout. Exceptions: `--help` output and, without `--json`, the `list` and `th-ctx index` rows go to stdout. Exit codes per §4.
