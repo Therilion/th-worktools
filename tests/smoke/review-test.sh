@@ -1694,7 +1694,7 @@ printf '%s' "$out" | jq -e '
 pass "$name"
 
 # 46. --projects --yes --json en pnpm y npm
-name="--projects --yes --json ejecuta solo install y run-many (sin grafo) con NX_* solo en test y sin clave projects"
+name="--projects --yes --json ejecuta solo install, show projects y run-many (sin grafo) con NX_* solo en las llamadas a nx y sin clave projects"
 reset_fakes
 setup_pr_worktree 46
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
@@ -1702,6 +1702,7 @@ printf '{}\n' > "$PR_CODE/nx.json"
 commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
+printf 'WARN  Ignoring something\n["a","b","c"]\n' > "$TMP/pm.nx.projects.out"
 
 run_review "$PR_CODE" test --projects a,b --yes --json
 [ "$rc" = 0 ] || fail "$name (pnpm): exit=$rc, esperado 0: [$err]"
@@ -1717,9 +1718,10 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
 ' >/dev/null || fail "$name (pnpm): JSON=[$out]"
 expected_calls46_pnpm="$(printf '%s\n' \
   "pnpm install --frozen-lockfile" \
+  "pnpm exec nx show projects --json" \
   "pnpm exec nx run-many -t typecheck,lint,test --projects=a,b --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_calls46_pnpm" ] || fail "$name (pnpm calls): [$(cat "$TMP/pm.calls")]"
-expected_envs46="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false")"
+expected_envs46="$(printf '%s\n' "NX_NO_CLOUD= NX_DAEMON=" "NX_NO_CLOUD=true NX_DAEMON=false" "NX_NO_CLOUD=true NX_DAEMON=false")"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs46" ] || fail "$name (pnpm envs): [$(cat "$TMP/pm.envs")]"
 
 reset_fakes
@@ -1728,6 +1730,7 @@ printf '{}\n' > "$PR_CODE/package-lock.json"
 commit_fixtures
 printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
 touch "$TMP/pm.install.nx"
+printf 'WARN  Ignoring something\n["a","b","c"]\n' > "$TMP/pm.nx.projects.out"
 
 run_review "$PR_CODE" test --projects a,b --yes --json
 [ "$rc" = 0 ] || fail "$name (npm): exit=$rc, esperado 0: [$err]"
@@ -1743,6 +1746,7 @@ printf '%s' "$out" | jq -e --arg log "$PR_DIR/tests.log" '
 ' >/dev/null || fail "$name (npm): JSON=[$out]"
 expected_calls46_npm="$(printf '%s\n' \
   "npm ci" \
+  "npm exec --no -- nx show projects --json" \
   "npm exec --no -- nx run-many -t typecheck,lint,test --projects=a,b --output-style=static")"
 [ "$(cat "$TMP/pm.calls")" = "$expected_calls46_npm" ] || fail "$name (npm calls): [$(cat "$TMP/pm.calls")]"
 [ "$(cat "$TMP/pm.envs")" = "$expected_envs46" ] || fail "$name (npm envs): [$(cat "$TMP/pm.envs")]"
@@ -1795,4 +1799,36 @@ run_review "$PR_CODE" test --projects -x
 case "$err" in "th-review: invalid project list: -x"*) ;; *) fail "$name (--projects -x): err=[$err]" ;; esac
 [ ! -e "$TMP/gh.calls" ] || fail "$name (--projects -x): llamó a gh"
 [ ! -e "$TMP/pm.calls" ] || fail "$name (--projects -x): llamó a pm"
+pass "$name"
+
+# 48. --projects con un nombre desconocido sale con 2 sin correr tests; sin lista legible avisa y corre
+name="--projects con proyecto desconocido sale con 2 tras show projects; si no hay lista, avisa y corre run-many"
+reset_fakes
+setup_pr_worktree 48
+printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
+printf '{}\n' > "$PR_CODE/nx.json"
+commit_fixtures
+printf '{"isCrossRepository":false}\n' > "$TMP/gh.pr_view.json"
+touch "$TMP/pm.install.nx"
+printf '["a","b"]\n' > "$TMP/pm.nx.projects.out"
+
+run_review "$PR_CODE" test --projects a,typo,,otro --yes --json
+[ "$rc" = 2 ] || fail "$name (desconocido): exit=$rc, esperado 2: [$err]"
+case "$err" in *"th-review: unknown Nx project(s): typo,otro") ;; *) fail "$name (desconocido): err=[$err]" ;; esac
+[ -z "$out" ] || fail "$name (desconocido): stdout no vacío: [$out]"
+expected_calls48="$(printf '%s\n' "pnpm install --frozen-lockfile" "pnpm exec nx show projects --json")"
+[ "$(cat "$TMP/pm.calls")" = "$expected_calls48" ] || fail "$name (desconocido): pm.calls=[$(cat "$TMP/pm.calls")]"
+
+for case48 in rc json; do
+  rm -f "$TMP/pm.calls" "$TMP/pm.nx.projects.rc"
+  if [ "$case48" = rc ]; then
+    printf '1\n' > "$TMP/pm.nx.projects.rc"
+  else
+    printf 'not json\n' > "$TMP/pm.nx.projects.out"
+  fi
+  run_review "$PR_CODE" test --projects typo --yes --json
+  [ "$rc" = 0 ] || fail "$name ($case48): exit=$rc, esperado 0: [$err]"
+  case "$err" in *"th-review: warning: cannot list Nx projects; not checking --projects names"*) ;; *) fail "$name ($case48): err=[$err]" ;; esac
+  grep -qxF "pnpm exec nx run-many -t typecheck,lint,test --projects=typo --output-style=static" "$TMP/pm.calls" || fail "$name ($case48): no corrió run-many: [$(cat "$TMP/pm.calls")]"
+done
 pass "$name"
