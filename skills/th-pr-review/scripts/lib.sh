@@ -21,6 +21,15 @@ bad_arg() {
   esac
 }
 
+# True when $1 is an <owner>/<repo> as th-wt accepts it from the origin URL: two or more segments, none empty, '.' or '..', no ':' or '@'.
+repo_slug_ok() {
+  case "/$1/" in
+    *[:@]*|*//*|*/./*|*/../*) return 1 ;;
+    /*/*/) return 0 ;;
+  esac
+  return 1
+}
+
 # Resolves the PR worktree from the current directory: branch review/pr-<n> and path .../pr-reviews/pr-<n>/code.
 # Sets $pr_num, $pr_code_dir, $pr_dir, and $repo (owner/repo from origin). Exits 4 otherwise.
 resolve_pr_worktree() {
@@ -47,12 +56,8 @@ resolve_pr_worktree() {
   url="$(git -C "$pr_code_dir" config --get remote.origin.url || true)"
   [ -n "$url" ] || die 4 "no 'origin' remote configured"
   repo="$(printf '%s' "$url" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
-  # supported URLs clear $url; the rest die with any <scheme>://user[:pass]@ masked
-  case "/$repo/" in
-    *[:@]*|*//*|*/./*|*/../*) ;;
-    /*/*/) url="" ;;
-  esac
-  [ -z "$url" ] || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([^/]*://)[^/]*@#\1***@#')"
+  # any <scheme>://user[:pass]@ is masked
+  repo_slug_ok "$repo" || die 4 "unsupported origin URL: $(printf '%s' "$url" | sed -E 's#^([^/]*://)[^/]*@#\1***@#')"
 }
 
 # Resolves $base (origin/<branch>), $base_name (<branch>), and $base_sha from $1 (or local refs/remotes/origin/HEAD).
@@ -541,42 +546,52 @@ detect_pm() {
   fi
 }
 
-# Reads optional review.conf, validating every line and setting $deps_prefix when an entry matches $repo's owner.
+# Reads optional review.conf, validating every line. Sets $deps_prefix when an entry matches $repo's owner and $conf_test_cmd when one matches $repo.
 read_review_conf() {
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/review.conf"
-  local line action owner cmd extra owner_lc repo_owner_lc n=0 i
-  local seen_owners=() seen_lines=()
+  local line action target cmd extra target_lc repo_lc n=0 i
+  local seen_targets=() seen_lines=()
   deps_prefix=""
+  conf_test_cmd=""
   { [ -e "$conf" ] || [ -L "$conf" ]; } || return 0
   { [ -f "$conf" ] && [ -r "$conf" ]; } || die 4 "cannot read $conf"
-  repo_owner_lc="$(printf '%s' "${repo%/*}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  repo_lc="$(printf '%s' "$repo" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
 
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     line="${line%$'\r'}"
-    action="" owner="" cmd="" extra=""
-    read -r action owner cmd extra <<<"$line" || true
+    action="" target="" cmd="" extra=""
+    read -r action target cmd <<<"$line" || true
     case "$action" in
       ""|"#"*) continue ;;
-      deps-prefix) ;;
-      *) die 4 "$conf:$n: unknown action '$action' (only 'deps-prefix' is supported)" ;;
+      deps-prefix)
+        read -r cmd extra <<<"$cmd" || true
+        { [ -n "$target" ] && [ -n "$cmd" ] && [ -z "$extra" ]; } || die 4 "$conf:$n: expected 'deps-prefix <owner> <command>'"
+        case "$cmd" in
+          */*) die 4 "$conf:$n: deps-prefix must be a command name in PATH, without '/': $cmd" ;;
+        esac ;;
+      test)
+        # a command that is only a comment would exit 0 without testing anything
+        case "$cmd" in ""|"#"*) die 4 "$conf:$n: expected 'test <owner>/<repo> <command>'" ;; esac
+        { repo_slug_ok "$target" && [[ "$target" != *.[Gg][Ii][Tt] ]]; } || die 4 "$conf:$n: invalid repo '$target' (expected <owner>/<repo>, without '.git')" ;;
+      *) die 4 "$conf:$n: unknown action '$action' (only 'deps-prefix' and 'test' are supported)" ;;
     esac
-    { [ -n "$owner" ] && [ -n "$cmd" ] && [ -z "$extra" ]; } || die 4 "$conf:$n: expected 'deps-prefix <owner> <command>'"
-    case "$cmd" in
-      */*) die 4 "$conf:$n: deps-prefix must be a command name in PATH, without '/': $cmd" ;;
-    esac
-    owner_lc="$(printf '%s' "$owner" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-    for ((i = 0; i < ${#seen_owners[@]}; i++)); do
-      if [ "${seen_owners[$i]}" = "$owner_lc" ]; then
-        die 4 "$conf:$n: duplicate deps-prefix for $owner (line ${seen_lines[$i]})"
+    target_lc="$(printf '%s' "$target" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+    for ((i = 0; i < ${#seen_targets[@]}; i++)); do
+      if [ "${seen_targets[$i]}" = "$action $target_lc" ]; then
+        die 4 "$conf:$n: duplicate $action for $target (line ${seen_lines[$i]})"
       fi
     done
-    seen_owners+=("$owner_lc")
+    seen_targets+=("$action $target_lc")
     seen_lines+=("$n")
-    if [ "$owner_lc" = "$repo_owner_lc" ]; then
-      # shellcheck disable=SC2034 # read by callers
-      deps_prefix="$cmd"
-    fi
+    case "$action $target_lc" in
+      "deps-prefix ${repo_lc%/*}")
+        # shellcheck disable=SC2034 # read by callers
+        deps_prefix="$cmd" ;;
+      "test $repo_lc")
+        # shellcheck disable=SC2034 # read by test.sh
+        conf_test_cmd="$cmd" ;;
+    esac
   done < "$conf"
 }
 

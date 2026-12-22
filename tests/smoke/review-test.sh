@@ -209,7 +209,7 @@ printf '{"scripts":{"test":"vitest run"}}\n' > "$PR_CODE/package.json"
 touch "$PR_CODE/yarn.lock"
 run_review "$PR_CODE" test
 [ "$rc" = 4 ] || fail "$name (sin lockfile): exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: no supported lockfile (pnpm-lock.yaml or package-lock.json)" ] || fail "$name (sin lockfile): msg=[$err]"
+[ "$err" = "th-review: no supported lockfile (pnpm-lock.yaml or package-lock.json); to run tests here, add 'test acme/demo <command>' to $HOME/.config/th-worktools/review.conf" ] || fail "$name (sin lockfile): msg=[$err]"
 
 printf 'lockfileVersion: 9.0\n' > "$PR_CODE/pnpm-lock.yaml"
 rm -f "$PR_CODE/package.json"
@@ -490,7 +490,7 @@ mkdir -p "$(dirname "$conf")"
 printf '# comentario\nlink .env\n' > "$conf"
 run_review "$PR_CODE" test
 [ "$rc" = 4 ] || fail "$name (unknown action): exit=$rc, esperado 4: [$err]"
-[ "$err" = "th-review: $conf:2: unknown action 'link' (only 'deps-prefix' is supported)" ] || fail "$name (unknown action): msg=[$err]"
+[ "$err" = "th-review: $conf:2: unknown action 'link' (only 'deps-prefix' and 'test' are supported)" ] || fail "$name (unknown action): msg=[$err]"
 
 # Cantidad incorrecta de campos (2 y 4)
 printf 'deps-prefix acme\n' > "$conf"

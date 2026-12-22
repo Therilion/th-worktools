@@ -186,12 +186,18 @@ review_test() {
   { [ -z "$projects_arg" ] || [ -f "$pr_code_dir/nx.json" ]; } || die 2 "--projects requires an Nx workspace (nx.json)"
   require_same_repo_pr
 
-  local deps_prefix=""
+  local deps_prefix="" conf_test_cmd=""
   read_review_conf
 
   local pm="" sub=()
   detect_pm "$pr_code_dir"
-  [ -n "$pm" ] || die 4 "no supported lockfile (pnpm-lock.yaml or package-lock.json)"
+  if [ -n "$pm" ]; then
+    conf_test_cmd=""
+  elif [ -z "$conf_test_cmd" ]; then
+    die 4 "no supported lockfile (pnpm-lock.yaml or package-lock.json); to run tests here, add 'test $repo <command>' to ${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools/review.conf"
+  elif [ -n "$script_arg$projects_arg" ]; then
+    die 2 "--script and --projects cannot be used with the test command in review.conf"
+  fi
 
   # shellcheck disable=SC2034 # base and base_name are set by resolve_base
   local base="" base_name="" base_sha=""
@@ -203,7 +209,9 @@ review_test() {
   if [ -f "$pr_code_dir/nx.json" ]; then
     test_env=(NX_NO_CLOUD=true NX_DAEMON=false)
   fi
-  if [ -n "$script_arg" ]; then
+  if [ -n "$conf_test_cmd" ]; then
+    test_args=(bash -c -- "$conf_test_cmd")
+  elif [ -n "$script_arg" ]; then
     has_pkg_script "$pr_code_dir" "$script_arg" || die 4 "no script '$script_arg' in package.json"
     test_args=("$pm" run "$script_arg")
   elif [ -f "$pr_code_dir/nx.json" ]; then
@@ -229,7 +237,7 @@ review_test() {
 
   # shellcheck disable=SC2034 # set by require_runner_deps, read by install_deps
   local prefix_bin=""
-  require_runner_deps
+  [ -n "$conf_test_cmd" ] || require_runner_deps
 
   local was_clean=1 mutated=false log_file="$pr_dir/tests.log" pre_changed rc_status=0
   pre_changed="$(code_changed_paths)" || rc_status=$?
@@ -240,12 +248,13 @@ review_test() {
     log_file="$pr_dir/tests.mutant.log"
   fi
 
-  local install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
-  local test_cmd
-  if [ ${#test_env[@]} -gt 0 ]; then
-    test_cmd="${test_env[*]} ${test_args[*]}"
-  else
+  local install_cmd="" test_cmd="$conf_test_cmd"
+  if [ -z "$conf_test_cmd" ]; then
+    install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
     test_cmd="${test_args[*]}"
+  fi
+  if [ ${#test_env[@]} -gt 0 ]; then
+    test_cmd="${test_env[*]} $test_cmd"
   fi
 
   if [ "$yes" = 0 ]; then
@@ -255,11 +264,11 @@ review_test() {
         --arg test "$test_cmd" \
         --arg log "$log_file" \
         --argjson mutated "$mutated" \
-        '{dry_run: true, install: $install, test: $test, log: $log, mutated: $mutated}'
+        '{dry_run: true, install: (if $install == "" then null else $install end), test: $test, log: $log, mutated: $mutated}'
     else
       {
         echo "th-review: dry-run (pass --yes to run the PR's code)"
-        echo "  install: $install_cmd"
+        [ -z "$install_cmd" ] || echo "  install: $install_cmd"
         echo "  test:    $test_cmd"
         echo "  log:     $log_file"
       } >&2
@@ -274,7 +283,11 @@ review_test() {
     # shellcheck disable=SC2034 # read by run_with_deadline
     run_deadline=$((SECONDS + timeout_s))
   fi
-  install_deps "$log_file"
+  if [ -n "$conf_test_cmd" ]; then
+    { : > "$log_file"; } 2>/dev/null || die 1 "cannot write $log_file"
+  else
+    install_deps "$log_file"
+  fi
 
   if [ "$need_nx_bin" = 1 ]; then
     { [ -f "$pr_code_dir/node_modules/.bin/nx" ] && [ -x "$pr_code_dir/node_modules/.bin/nx" ]; } || die 4 "nx is not installed in this repo (node_modules/.bin/nx)"
