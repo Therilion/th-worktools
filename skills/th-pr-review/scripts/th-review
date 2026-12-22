@@ -40,6 +40,7 @@ publish  Compare comments.md against comments.draft.md and publish one GitHub re
   --json           Write one JSON object to stdout.
 
 test     Install dependencies and run tests for a same-repo PR, returning a short summary (dry-run unless --yes).
+         Skips install if dependencies are unchanged.
          Without pnpm-lock.yaml or package-lock.json, run the command of the line 'test <owner>/<repo> <command>'
          in ~/.config/th-worktools/review.conf instead (no install; excludes --script and --projects).
   --base <branch>  Base branch for nx affected (default: local refs/remotes/origin/HEAD).
@@ -50,6 +51,7 @@ test     Install dependencies and run tests for a same-repo PR, returning a shor
   --json           Write one JSON object to stdout: {exit, seconds, log, mutated, timed_out, failures, projects (nx affected)} (or dry-run plan).
 
 mutate   Run Stryker mutation testing on JS/TS diff lines for a same-repo PR (dry-run unless --yes).
+         Skips install if dependencies are unchanged.
   --base <branch>  Base branch for the diff: refs/remotes/origin/<branch> (default: local refs/remotes/origin/HEAD).
   --timeout <s>    Total deadline in seconds for install + run (default: 540, 0 = no limit).
   --yes            Actually install dependencies and run Stryker.

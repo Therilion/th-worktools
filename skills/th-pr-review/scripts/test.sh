@@ -236,7 +236,11 @@ review_test() {
   fi
 
   # shellcheck disable=SC2034 # set by require_runner_deps, read by install_deps
-  local prefix_bin=""
+  local prefix_bin="" skip_install=0
+  if [ -n "$pm" ] && deps_installed; then
+    skip_install=1
+    deps_prefix=""
+  fi
   [ -n "$conf_test_cmd" ] || require_runner_deps
 
   local was_clean=1 mutated=false log_file="$pr_dir/tests.log" pre_changed rc_status=0
@@ -250,7 +254,7 @@ review_test() {
 
   local install_cmd="" test_cmd="$conf_test_cmd"
   if [ -z "$conf_test_cmd" ]; then
-    install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
+    [ "$skip_install" = 1 ] || install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
     test_cmd="${test_args[*]}"
   fi
   if [ ${#test_env[@]} -gt 0 ]; then
@@ -268,7 +272,11 @@ review_test() {
     else
       {
         echo "th-review: dry-run (pass --yes to run the PR's code)"
-        [ -z "$install_cmd" ] || echo "  install: $install_cmd"
+        if [ "$skip_install" = 1 ]; then
+          echo "  install: skipped (dependencies unchanged)"
+        elif [ -n "$install_cmd" ]; then
+          echo "  install: $install_cmd"
+        fi
         echo "  test:    $test_cmd"
         echo "  log:     $log_file"
       } >&2
