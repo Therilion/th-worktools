@@ -357,7 +357,11 @@ review_mutate() {
   resolve_base "$base_arg"
 
   # shellcheck disable=SC2034 # set by require_runner_deps, read by install_deps
-  local prefix_bin=""
+  local prefix_bin="" skip_install=0
+  if deps_installed; then
+    skip_install=1
+    deps_prefix=""
+  fi
   require_runner_deps
 
   local mutate_ranges=()
@@ -378,7 +382,8 @@ review_mutate() {
   local log_file="$pr_dir/mutation.log"
   local wrapper_file="$pr_dir/stryker.config.mjs"
   local mutation_file="$pr_dir/mutation.json"
-  local install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
+  local install_cmd=""
+  [ "$skip_install" = 1 ] || install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
 
   local mutate_env=() mutate_args=() mutate_cmd=""
   if [ -f "$pr_code_dir/nx.json" ]; then
@@ -405,11 +410,15 @@ review_mutate() {
         --argjson mutate "$dry_cmds_json" \
         --arg log "$log_file" \
         --argjson mutated "$mutated_json" \
-        '{dry_run: true, install: $install, mutate: $mutate, log: $log, mutated: $mutated}'
+        '{dry_run: true, install: (if $install == "" then null else $install end), mutate: $mutate, log: $log, mutated: $mutated}'
     else
       {
         echo "th-review: dry-run (pass --yes to run the PR's code)"
-        echo "  install: $install_cmd"
+        if [ "$skip_install" = 1 ]; then
+          echo "  install: skipped (dependencies unchanged)"
+        else
+          echo "  install: $install_cmd"
+        fi
         for mutate_cmd in "${dry_cmds[@]}"; do
           echo "  mutate:  $mutate_cmd"
         done

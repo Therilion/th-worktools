@@ -705,12 +705,41 @@ run_with_deadline() {
   return "$rc"
 }
 
+# Returns 0 if any dependency manifest or lockfile has local changes (or git fails).
+deps_files_dirty() {
+  local status
+  status="$(git --no-optional-locks -C "$pr_code_dir" status --porcelain --untracked-files=all -- \
+    pnpm-lock.yaml package-lock.json .npmrc pnpm-workspace.yaml ':(glob)**/package.json' 2>/dev/null)" || return 0
+  [ -n "$status" ]
+}
+
+# Returns 0 if node_modules/.th-review-install records the current HEAD and dependency files are clean.
+deps_installed() {
+  local mark="$pr_code_dir/node_modules/.th-review-install" head_sha marked
+  [ -f "$mark" ] || return 1
+  head_sha="$(git --no-optional-locks -C "$pr_code_dir" rev-parse HEAD 2>/dev/null)" || return 1
+  [ -n "$head_sha" ] || return 1
+  marked="$(cat "$mark" 2>/dev/null)" || return 1
+  [ "$marked" = "$head_sha" ] || return 1
+  ! deps_files_dirty
+}
+
 # Truncates log $1, installs dependencies in $pr_code_dir with optional $prefix_bin, and sets $install_bytes.
+# If caller sets skip_install=1, skips installing and leaves install_bytes=0.
 # On failure or timeout, prints the last 20 log lines to stderr and exits 1.
 install_deps() {
   local log_file="$1" install_cmd install_rc=0 run_timed_out=0
-  install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
+  local mark="$pr_code_dir/node_modules/.th-review-install" pre_changed post_changed
   { : > "$log_file"; } 2>/dev/null || die 1 "cannot write $log_file"
+  if [ "${skip_install:-0}" = 1 ]; then
+    echo "th-review: skipping install (dependencies unchanged)" >&2
+    # shellcheck disable=SC2034 # read by callers
+    install_bytes=0
+    return 0
+  fi
+  rm -f "$mark"
+  pre_changed="$(code_changed_paths)" || exit $?
+  install_cmd="${deps_prefix:+$deps_prefix }$pm ${sub[*]}"
   echo "th-review: installing dependencies ($install_cmd)" >&2
   run_with_deadline "$log_file" ${prefix_bin:+"$prefix_bin"} "$pm" "${sub[@]}" || install_rc=$?
   if [ "$run_timed_out" = 1 ]; then
@@ -723,6 +752,11 @@ install_deps() {
   fi
   # shellcheck disable=SC2034 # read by callers
   install_bytes="$(wc -c < "$log_file" | tr -d '[:space:]')"
+  post_changed="$(code_changed_paths)" || exit $?
+  # with changes in code/, restore would undo sources the install built from or files it created
+  if [ -d "$pr_code_dir/node_modules" ] && [ -z "$pre_changed$post_changed" ]; then
+    { git -C "$pr_code_dir" rev-parse HEAD > "$mark"; } 2>/dev/null || true
+  fi
 }
 
 # Warns on stderr if $pr_code_dir has changed/untracked files left behind by <what> ($1).

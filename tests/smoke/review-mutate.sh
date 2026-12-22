@@ -571,6 +571,7 @@ printf '%s' "$out" | jq -e '
 case "$err" in *INST_OK*|*STRYKER_OK*) fail "$name (--json): filtró salida de log a stderr: [$err]" ;; esac
 
 # Sin --json muestra score, contadores, log y supervivientes sangrados en stderr (una línea por superviviente)
+rm -rf "$PR_CODE/node_modules"
 run_review "$PR_CODE" mutate --yes
 [ "$rc" = 0 ] || fail "$name (texto): exit=$rc, esperado 0: [$err]"
 [ -z "$out" ] || fail "$name (texto): stdout no vacío: [$out]"

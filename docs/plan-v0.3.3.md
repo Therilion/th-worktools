@@ -11,7 +11,7 @@ Las convenciones son las de [`constitucion.md`](constitucion.md) y [`AGENTS.md`]
 - **JSON:** `install` vale `null` en el dry-run cuando no hay instalación.
 - **Corte por tiempo en una mutación manual:** no cuenta como test fallido ni como superviviente, en ningún repo.
 - **Duración de la mutación:** se muestra lo que tardó la corrida en verde y cuántas mutaciones se harán, sin prometer un total: las estimaciones suelen fallar.
-- **Reinstalar:** si cambia el lockfile o cualquier `package.json`.
+- **Reinstalar:** si cambia el commit del PR, o si hay cambios locales en el lockfile, en cualquier `package.json`, o en el `.npmrc` o el `pnpm-workspace.yaml` de la raíz. Se mira el commit porque los parches y el código que genera un `postinstall` cambian sin tocar el lockfile.
 
 ## 2. Historias
 
