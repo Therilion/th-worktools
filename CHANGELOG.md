@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.3](https://github.com/Therilion/th-worktools/compare/v0.3.2...v0.3.3) (2026-12-22)
+
+
+### Features
+
+* **th-pr-review:** check real input formats on security changes ([#77](https://github.com/Therilion/th-worktools/issues/77)) ([1b224b9](https://github.com/Therilion/th-worktools/commit/1b224b9c98ee45edc3fdee1bca7f0d2122d99704))
+* **th-pr-review:** run a configured test command without a lockfile ([#75](https://github.com/Therilion/th-worktools/issues/75)) ([57446ec](https://github.com/Therilion/th-worktools/commit/57446ec02e51904a195c83424581516285b43027))
+* **th-pr-review:** skip install when dependencies did not change ([#78](https://github.com/Therilion/th-worktools/issues/78)) ([1dc4289](https://github.com/Therilion/th-worktools/commit/1dc42890d5e8edf0e0a35a304a43bdc7a1b0b263))
+
 ## [0.3.2](https://github.com/Therilion/th-worktools/compare/v0.3.1...v0.3.2) (2026-12-21)
 
 
