@@ -83,21 +83,53 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review publish` — publish contra el head nuevo: si el diff del PR es idéntico al del borrador (`same_diff`), publicar contra el head nuevo de GitHub (y si cambió, pedir `th-review start`). En la v0.3.2 no se reprodujo el `422` por `commit_id` viejo, así que quedó fuera. Cómo reconocerlo si reaparece: un `422` distinto de las causas conocidas cuyo mensaje termine en `(PR head moved since the draft: <old> -> <new>)`; reabrir la idea con ese mensaje como evidencia.
 - `th-pr-review` — criterio de seguridad: hoy los criterios son especificación, no romper lo existente, convenciones y tests efectivos; ninguno pide enumerar las entradas que llegan al código y buscar las que se saltan un arreglo de seguridad. En la revisión del PR #70 (enmascarar credenciales en `unsupported origin URL`) el PR se dio por bueno contra la historia y los casos borde salieron de la propia regex (todos `<esquema>://`); una `/ponytail-review` desde agy encontró que las URLs con helper remoto (`<helper>::<url>`, p. ej. `http::https://user:TOKEN@host/…`, ver `git help urls`) siguen imprimiendo el token. Propuesta: cuando el PR toque seguridad (secretos, validación de entradas, permisos), un paso que enumere los formatos de entrada reales (documentación de la herramienta, no solo los casos del PR) y pruebe que ninguno se salta el arreglo. A decidir: quinto criterio o dentro de «Especificación».
 
-## `th-evaluate` (nombre tentativo, v0.4)
+## Revisión cruzada del plan
 
-Skill nuevo: tres agentes con roles distintos analizan una idea, un ticket o una decisión antes de implementarla, y el agente principal sintetiza un plan. No modifica el repo. Una prueba a mano con un ticket real (2026-12-17) dio un plan más completo que el de un solo agente, aunque con ventaja: parte del trabajo previo ya estaba hecha.
+Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo revisa antes de implementar: busca lo que el primero no vio y entrega correcciones con evidencia. Reemplaza a `th-evaluate` (abajo). Antes de volverlo skill, probarlo a mano en los próximos desarrollos con el prompt base de abajo.
 
-- Roles: **defensor** (mejor caso a favor y versión mínima útil), **atacante** (casos borde, costos y qué se rompe) e **indeciso** (supuestos sin verificar y qué dato cambiaría la decisión). Cada punto, con `archivo:línea` o un escenario concreto.
-- Flujo: el agente principal reúne el contexto una vez, los tres trabajan en paralelo sin verse, y la síntesis comprueba en el código lo que cambie el plan. Una sola ronda y sin voto por mayoría: con el mismo modelo comparten puntos ciegos.
-- Configuración en un `.conf` propio en `~/.config/th-worktools/`, con valores por defecto si no existe: agente, modelo y esfuerzo por rol, un `fallback` opcional por rol y el orquestador. El modelo del agente principal es el de la sesión. Un script lo valida y entrega los roles resueltos. Formato tentativo:
+- **Evidencia:** en un ticket del trabajo, Opus escribió el plan con OpenSpec (proposal, specs, design y tasks) y agy (Gemini, high) lo revisó en una ronda de minutos. Dio 8 must-fix, 7 should-improve y 3 nits, y se aceptaron todos tras verificarlos en el código. Entre lo que el primer plan no vio: un separador de mensajes que también aparece dentro de los mensajes (el parser los partía mal), un fixture sin un campo que el diseño daba por seguro (el round-trip cambiaba los datos sin avisar) y un componente que ya existía. Ruido bajo, porque cada hallazgo traía una referencia comprobable.
+- **Por qué funciona mejor que el trío:** el revisor critica un plan concreto y terminado, no una idea en el aire, y lo hace otro modelo, con otros puntos ciegos.
+- **Lecciones de ese caso:** exigir evidencia por hallazgo (abarata verificar); que el planner marque como «decisión abierta» lo que decidió sin el usuario, para que el revisor lo cuestione; y una segunda pasada corta del revisor sobre las correcciones aplicadas.
+- **Encaje con worktrees:** si la herramienta de specs guarda su directorio ignorado en el checkout principal, se enlaza con `link` en el `.conf` de `th-worktree` (y el aviso `is ignored only as a directory` indica añadirlo al exclude local).
+- **Nombres posibles:** `th-plan-review` (dice qué hace y sigue el patrón de `th-pr-review`), `th-second-opinion` (la idea de pedir otra opinión) o `th-crosscheck` (corto, pero menos explícito).
+- **Prompt base del revisor** (rellenar lo que va entre `<>`):
   ```
-  orchestrator orca
-  role     atacante  antigravity  gemini-4-neon-high  -
-  fallback atacante  claude       claude-opus-5-5     high
+  Revisa este plan antes de que se implemente. Solo lectura: no modifiques
+  el repo ni escribas en GitHub.
+
+  Plan: <ruta del plan o de los specs>
+  Repo: <ruta del worktree>
+  Pedido original: <ticket, historia o criterios de aceptación>
+
+  1. Premisa: ¿el problema existe como lo describe el pedido? Si se puede
+     comprobar (reproducir, leer el código o la documentación), compruébalo.
+     Si no se sostiene, dilo primero: el resto del plan depende de eso.
+  2. Decisiones abiertas: lo que el plan decidió sin que lo pidiera el
+     pedido. Cuestiónalas; no las aceptes en silencio.
+  3. Entradas reales que el plan no cubre: formatos, datos de los fixtures,
+     casos que la documentación de la herramienta admite y el plan no nombra.
+  4. Lo que ya existe en el repo (componentes, helpers, patrones) y el plan
+     vuelve a construir.
+  5. Lo que sobra: pasos, opciones o tests que el pedido no necesita.
+  6. Tests: escenarios que faltan, sobre todo los round-trip con datos reales.
+
+  Cada hallazgo: clasificación (must-fix, should-improve o nit), evidencia
+  (archivo:línea, un comando con su salida o una fuente) y la corrección
+  propuesta en una o dos líneas. Máximo 15, ordenados por impacto. Si un
+  punto no tiene evidencia, no lo incluyas. Si no hay nada real que decir
+  en un apartado, dilo. Termina con: ¿se puede implementar el plan tal cual,
+  con correcciones, o hay que replantearlo?
   ```
-- Disponibilidad de `agy`: solo si un rol lo usa, comprobar que su modelo aparezca en `agy models`, con un límite de 15 s. Con una VPN que bloquea el login, sale `Error: timed out waiting for available models` a los ~10 s; sin ella, la lista tarda ~3 s. Si falla, usar el `fallback` e indicarlo en el resultado; sin `fallback`, detenerse y avisar.
-- Orquestador: `orca` o `native` (los subagentes del propio agente). Otros, solo cuando haya un caso de uso.
-- Antes del plan de la v0.4: probarlo a mano en 2 tickets más y, en uno, compararlo con un solo agente que cubra los tres roles, para saber si la mejora viene del trío o del prompt.
+  Tras aplicar las correcciones, una segunda pasada corta: «Revisa solo el diff de las correcciones al plan: ¿resuelven los must-fix sin introducir nada nuevo?».
+
+## `th-evaluate` (descartado)
+
+Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) analizan una idea, un ticket o una decisión antes de implementarla, y el agente principal sintetiza un plan. Era la candidata a la v0.4. Se descartó tras probarlo en 4 casos con resultado conocido (2026-12-21), comparado a ciegas por un juez de otra sesión. En las historias 2 y 6 de la v0.3.2 se compararon un solo agente, un trío solo Claude y un trío con agy de atacante; en dos decisiones ya tomadas (versión tras la 0.3.1 y `th-integration-context`), un solo agente sin roles, un trío encadenado y un trío en paralelo con agy.
+
+- **Sin ganador consistente:** el agente solo ganó dos casos (en la historia 2, con diferencia grande: fue el único que exigía verificar la premisa antes de escribir código) y el trío en paralelo con agy otros dos, por poco. El trío solo Claude y el encadenado no ganaron ninguno.
+- **Costo:** los tríos tardaron de 2 a 4 veces más (10–14 min frente a 3–8).
+- **Fallos comunes a todas las variantes:** ninguna vio las URLs de remote helper de la historia 6, ninguna trajo la investigación externa que pesó en las decisiones, y ninguna llegó a sacar `th-integration-context` de la hoja de ruta.
+- **Conclusión:** el valor está en el prompt (pedir que se cuestione la premisa) y en el contexto, no en repartir roles. La parte que sí aporta, que otro modelo critique, pasa a la revisión cruzada del plan (arriba).
 
 ## Instalación, CI y releases
 
