@@ -40,6 +40,8 @@ publish  Compare comments.md against comments.draft.md and publish one GitHub re
   --json           Write one JSON object to stdout.
 
 test     Install dependencies and run tests for a same-repo PR, returning a short summary (dry-run unless --yes).
+         Without pnpm-lock.yaml or package-lock.json, run the command of the line 'test <owner>/<repo> <command>'
+         in ~/.config/th-worktools/review.conf instead (no install; excludes --script and --projects).
   --base <branch>  Base branch for nx affected (default: local refs/remotes/origin/HEAD).
   --script <name>  Run package.json script <name> instead of nx affected / test.
   --projects <p,…> Run only these comma-separated Nx projects (nx run-many) instead of nx affected.
