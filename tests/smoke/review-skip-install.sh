@@ -307,7 +307,7 @@ run_review "$PR_CODE" test --yes --json
 [ "$(install_count)" = 0 ] || fail "$name (3a): no saltó en el nuevo commit"
 pass "$name"
 
-# 5. reinstala con un cambio local en el lockfile, en el package.json de un paquete, en .npmrc o en pnpm-workspace.yaml, con un package.json nuevo y con uno borrado sin stage; y tras deshacer ese cambio con restore, vuelve a instalar una vez y luego salta
+# 5. reinstala con un cambio local en el lockfile (pnpm o npm), en el package.json de la raíz o de un paquete, en .npmrc o en pnpm-workspace.yaml, con un package.json nuevo y con uno borrado sin stage; y tras deshacer ese cambio con restore, vuelve a instalar una vez y luego salta
 name="reinstala con cambios locales en archivos de dependencias y tras restore instala una vez y luego salta"
 reset_fakes
 setup_pr_worktree 5
@@ -315,9 +315,11 @@ run_review "$PR_CODE" test --yes --json
 [ "$rc" = 0 ] || fail "$name (inicial): exit=$rc: [$err]"
 [ "$(install_count)" = 1 ] || fail "$name (inicial): instalaciones=$(install_count)"
 
-for case_name in lockfile pkg_sub npmrc workspace pkg_new pkg_del; do
+for case_name in lockfile npm_lock pkg_root pkg_sub npmrc workspace pkg_new pkg_del; do
   case "$case_name" in
     lockfile) printf 'lockfileVersion: 9.1\n' > "$PR_CODE/pnpm-lock.yaml" ;;
+    npm_lock) printf '{"lockfileVersion":3}\n' > "$PR_CODE/package-lock.json" ;;
+    pkg_root) printf '\n' >> "$PR_CODE/package.json" ;;
     pkg_sub) printf '{"name":"@demo/a","version":"1.0.0"}\n' > "$PR_CODE/packages/a/package.json" ;;
     npmrc) printf 'registry=https://example.invalid/\n' > "$PR_CODE/.npmrc" ;;
     workspace) printf 'packages:\n  - "apps/*"\n' > "$PR_CODE/pnpm-workspace.yaml" ;;
