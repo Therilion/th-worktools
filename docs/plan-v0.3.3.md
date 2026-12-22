@@ -48,7 +48,7 @@ Dependía de poder probarla en un PR real, y no hay ninguno con un hallazgo crí
 - **Historia 3:** si `.npmrc`, `pnpm-workspace.yaml` o los parches de pnpm también obligan a reinstalar, y si la marca puede vivir dentro de `node_modules` (así desaparece con él).
 
 ## 5. Definition of Done — v0.3.3
-- [ ] Historias 1 a 3 mergeadas con squash.
-- [ ] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
-- [ ] Referencia y `SKILL.md` actualizados en cada historia, y su idea borrada de `ideas.md`.
-- [ ] PR de release-please mergeado: release `v0.3.3`.
+- [x] Historias 1 a 3 mergeadas con squash.
+- [x] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
+- [x] Referencia y `SKILL.md` actualizados en cada historia, y su idea borrada de `ideas.md`.
+- [x] PR de release-please mergeado: release `v0.3.3`.
