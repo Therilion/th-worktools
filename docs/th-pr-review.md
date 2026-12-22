@@ -432,7 +432,7 @@ Con `--yes` (ejemplo en monorepo Nx con `affected`; sin `nx.json`, con `--script
 |---|---|---|
 | `dry_run` | `boolean` | Solo en dry-run (`true`). |
 | `install` | `string\|null` | Solo en dry-run: comando completo de instalación (con `deps-prefix` si aplica), o `null` con el comando de `review.conf`, que no instala (en texto se omite la línea `install:`). |
-| `test` | `string` | Solo en dry-run: comando completo de tests (el de `review.conf` tal cual, o p. ej. `pnpm test`, `pnpm run <nombre>`, `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx run-many -t typecheck,lint,test --projects=<p,…> --output-style=static` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
+| `test` | `string` | Solo en dry-run: comando completo de tests (el de `review.conf` tal cual, precedido en Nx por `NX_NO_CLOUD=true NX_DAEMON=false`, que recibe el comando entero; o p. ej. `pnpm test`, `pnpm run <nombre>`, `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx run-many -t typecheck,lint,test --projects=<p,…> --output-style=static` o `NX_NO_CLOUD=true NX_DAEMON=false pnpm exec nx affected -t typecheck,lint,test --base=<sha> --head=HEAD --output-style=static`; incluye `NX_NO_CLOUD=true NX_DAEMON=false` siempre que exista `nx.json`, y siempre va sin `deps-prefix`). |
 | `log` | `string` | Ruta de `../tests.log` (con `mutated: false`) o `../tests.mutant.log` (con `mutated: true`), en dry-run y con `--yes`. |
 | `mutated` | `boolean` | `true` si `code/` tenía cambios locales al lanzar `test` (ignorando `?? .codegraph/`); `false` si estaba limpio (en dry-run y con `--yes`). |
 | `exit` | `number` | Solo con `--yes`: código de salida del comando de tests (`124` si venció el plazo de `--timeout`). |
@@ -454,6 +454,7 @@ test mi-usuario/mi-repo tests/lint.sh && tests/run.sh --all
 - `deps-prefix <owner> <comando>` (3 campos exactos): se antepone a la instalación. `<owner>` se compara sin distinguir mayúsculas con el propietario del repo del PR.
 - `test <owner>/<repo> <comando>`: comando de tests de un repo sin `pnpm-lock.yaml` ni `package-lock.json`; con uno de ellos se ignora. `<owner>/<repo>` se compara sin distinguir mayúsculas.
   - El comando es todo lo que sigue a `<owner>/<repo>`, sin interpretarlo al leer el archivo. Se ejecuta con `bash -c` desde la raíz de `code/`, así que admite rutas con `/`, argumentos y `&&`, pero no los alias ni las funciones de tu shell.
+  - Corre sin `pipefail`: en `tests/run.sh | tee log`, un fallo de `tests/run.sh` se pierde y los tests parecen en verde. Si el comando lleva una tubería así, empiézalo con `set -o pipefail;`.
   - No instala dependencias ni usa `deps-prefix`: si el repo necesita un paso previo, inclúyelo en el comando.
   - Se muestra completo en el plan, en el progreso y en el informe: **no pongas secretos en él**.
   - `mutate` no lo ejecuta (sin lockfile sale con `4`); las mutaciones manuales sí, con `test`.
