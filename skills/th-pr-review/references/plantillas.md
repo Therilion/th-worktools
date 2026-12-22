@@ -42,6 +42,12 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 
 ## Efectividad de los tests
 <Qué cubren, qué no, tests que repiten la implementación o mocks que ocultan la lógica.>
+
+## Seguridad
+<Solo si el PR toca secretos, validación de entradas o permisos; no repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido, sin OK o sin dependencias) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
+| Formato | Fuente | Cómo se probó | Resultado |
+|---|---|---|---|
+| <formato o forma de acceso> | <doc del repo / ayuda local / web / código> | <comando ejecutado o «razonado sobre el código»> | <bloqueado / se salta el arreglo / sin resultado> |
 ```
 
 ---
