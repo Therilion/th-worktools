@@ -86,6 +86,9 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-review test` en Nx: con `exit` distinto de `0`, la cola de 20 líneas de `failures` trae ruido. Puede incluir warnings de lint de una tarea que no falló (cspell, `✖ N problems (0 errors, …)`, rutas de archivos) y repite el bloque `Failed tasks:` junto al resumen final de Nx (`Run duration`, `Cache`). Visto en una prueba real de `--projects` con Nx 23.2.1; pasa igual con `affected`.
 - `th-review`: `start.sh` y `draft.sh` repiten la plantilla inicial de `state.json` (`jq -n`, ~20 líneas); extraer un `new_state_json` a `lib.sh` para que no se desincronicen.
 - `th-review publish` — publish contra el head nuevo: si el diff del PR es idéntico al del borrador (`same_diff`), publicar contra el head nuevo de GitHub (y si cambió, pedir `th-review start`). En la v0.3.2 no se reprodujo el `422` por `commit_id` viejo, así que quedó fuera. Cómo reconocerlo si reaparece: un `422` distinto de las causas conocidas cuyo mensaje termine en `(PR head moved since the draft: <old> -> <new>)`; reabrir la idea con ese mensaje como evidencia.
+- `th-pr-review`: ofrecer una prueba temporal contra servicios reales (base de datos, cola) para confirmar los hallazgos medios o mayores que solo están deducidos. En la comparación que originó la v0.3.4, un solo test temporal confirmó seis. A decidir: el OK del usuario, dónde vive el test sin ensuciar `code/` y cómo se levantan los servicios.
+- `th-pr-review`: si el `typecheck` sale en rojo con errores fuera del diff, repetirlo sin caché y sin salidas compiladas viejas antes de atribuirlo al PR. Visto una vez: el mismo commit salió verde en dos corridas y rojo en otra.
+- `th-pr-review`: mover el detalle de los pasos 4 y 5 del `SKILL.md` (tests y mutantes, ~1.000 de ~3.350 palabras) a `references/`, para que los criterios de revisión no queden diluidos.
 
 ## Revisión cruzada del plan
 
