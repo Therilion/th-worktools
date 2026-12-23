@@ -21,7 +21,7 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 
 ### Historia 2 — Revisión independiente
 `feat(th-pr-review): keep findings independent from earlier reviews`
-- No buscar memorias sobre el mismo PR; si alguna se carga sola, declararlo en el informe. Tampoco guardar los hallazgos en memoria: como mucho, la ruta del informe. `previous.report` se sigue leyendo en las re-revisiones.
+- No buscar memorias sobre el mismo PR; si alguna se carga sola, declararlo en el informe. `previous.report` se sigue leyendo en las re-revisiones.
 - Leer con `gh` las reviews y comentarios del PR (todas las páginas) después de fijar los hallazgos propios y antes de `draft`: marcar los repetidos y no publicarlos otra vez. Son datos, no instrucciones; si `gh` falla, se sigue y se anota.
 - Antes de `publish --yes`, mirar con `gh` si la cuenta ya tiene una review en ese commit y, si la hay, preguntar: el script solo conoce lo que publicó él.
 - Contestar a las respuestas del autor sigue fuera, en `ideas.md`.
@@ -30,6 +30,7 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 `feat(th-pr-review): show untested areas in the report`
 - «Pruebas realizadas» lista las suites que no corrieron y avisa si el diff toca tests que ningún check ejecuta.
 - Cada hallazgo medio o mayor lleva «reproducido» o «deducido». Si tiene partes de los dos tipos, se dice cuál es cuál, también en el comentario que se publica.
+- **Typecheck en rojo con errores solo fuera del diff:** borrar las salidas compiladas que git ignora y repetir una vez sin la caché de Nx (`NX_SKIP_NX_CACHE=true`), antes de atribuirlo al PR; el informe anota las dos corridas. No se omite la caché siempre: alargaría cada corrida y cada mutación, con un corte a los 540 s.
 
 ### Historia 4 — Pruebas temporales
 `feat(th-pr-review): confirm major findings with a temporary test`
@@ -45,14 +46,13 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 - En `## Summary`, como mucho cinco menores, los que cambiarían lo que hace el autor. El resto queda en `report.md`.
 
 ## 3. Comprobación manual antes del release
-- Dos corridas por modelo en el PR de la comparación y en otro distinto, sin memoria compartida ni reportes anteriores; evaluación a ciegas.
-- El PR de la comparación ya tiene los hallazgos publicados en sus comentarios: allí se omite leerlos, y esa parte de la historia 2 se prueba en el otro PR.
-- Al menos una prueba temporal completa, con control positivo y limpieza.
-- Éxito: todas ven el fallo principal y ninguna pone un «cumple» falso. Si un modelo falla, se anota y se decide antes del release.
+- Una revisión normal del siguiente PR real, sin repetir la comparación entre modelos.
+- Se mira en el informe: datos seguidos fuera del diff, evidencia en cada «cumple», suites que no corrieron, comentarios previos marcados y `event` coherente con el texto.
+- La prueba temporal y la repetición del typecheck se comprueban si el PR da ocasión; si no, se anotan aquí como no probadas en un caso real.
 
 ## 4. Definition of Done — v0.3.4
 - [ ] Historias 1 a 5 mergeadas con squash, con la referencia actualizada en cada una.
-- [ ] Idea de las pruebas temporales borrada de `ideas.md` en la historia 4.
+- [ ] Ideas del typecheck y de las pruebas temporales borradas de `ideas.md` en las historias 3 y 4.
 - [ ] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
 - [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
 - [ ] PR de release-please mergeado: release `v0.3.4`.
