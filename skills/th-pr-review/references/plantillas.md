@@ -12,6 +12,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 - **CI:** <verde | roja: <checks fallidos> | pendiente | sin checks>
 - **Ticket:** <#<n> <título> (issues de GitHub) y/o clave y resumen de Jira (o «sin ticket» si hay clave y jira falta o falla) | «sin clave» (sin clave ni issues)>
 - **Documentación consultada:** <rutas de th-ctx | «sin documentación relacionada»> (con clave y sin `ticket: true`, añade «sin documentos asociados al ticket»)
+- **Independencia:** <«sin memorias sobre este PR» | memorias que se cargaron solas: <cuáles>> · comentarios del PR: <leídos tras fijar los hallazgos | no leídos: <rutas> (falló `gh`)>
 
 ## Veredicto
 <2 a 4 líneas: qué hace el PR, estado general y el event sugerido (APPROVE / REQUEST_CHANGES / COMMENT).>
@@ -25,6 +26,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 | <nombre de la comprobación> | `<comando>` | <resultado; en `test` y `mutate`, con `exit <n>` y si hubo corte de tiempo; si es reutilizado, «de la revisión #<K>: <resultado>»> |
 
 ## Hallazgos
+<Añade «ya comentado: <url>» a los que ya estén en el PR.>
 ### Críticos / mayores
 - **[archivo:línea]** <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
