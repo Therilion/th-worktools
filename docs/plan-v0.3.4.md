@@ -63,4 +63,4 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 - [x] Ideas del typecheck y de las pruebas temporales borradas de `ideas.md` en las historias 3 y 4.
 - [x] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
 - [x] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
-- [ ] PR de release-please mergeado: release `v0.3.4`.
+- [x] PR de release-please mergeado: release `v0.3.4`.
