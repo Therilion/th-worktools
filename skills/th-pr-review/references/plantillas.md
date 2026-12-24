@@ -27,6 +27,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 
 - **Suites que no corrieron:** <suite y motivo de cada una | «ninguna»>
 - **Tests del diff que ningún check ejecuta:** <archivos | «ninguno» | «no comprobado»>
+- **Prueba temporal:** <solo aquí, no en la tabla: «no hizo falta» | «no ejecutada»: <motivo> | control positivo: <resultado>; por caso: aceptado, guardado, registrado → reproducido, no se reproduce o sin resultado; esperas acortadas: <cuáles>>
 
 ## Hallazgos
 <Añade «ya comentado: <url>» a los que ya estén en el PR.>

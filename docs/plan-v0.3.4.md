@@ -4,7 +4,7 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 
 ## 1. Decisiones tomadas
 - **Versión:** `0.3.4`, sin `Release-As`. El PR de release-please se mergea tras la última historia.
-- **Alcance:** solo `SKILL.md`, `references/plantillas.md` y `docs/th-pr-review.md`. Los scripts no cambian y `draft` sigue sin validar `report.md`.
+- **Alcance:** solo `SKILL.md`, `references/` (con `pruebas-temporales.md`, nuevo) y `docs/th-pr-review.md`. Los scripts no cambian y `draft` sigue sin validar `report.md`.
 - **Orden:** de la 1 a la 5, nunca en paralelo: tocan los mismos archivos.
 - **Pruebas temporales:** entran como paso opcional; sin OK del usuario, la revisión sigue y el hallazgo queda como «deducido».
 - **Cambia la v0.3.3:** `## Seguridad` aparece siempre; si no aplica, dice «no aplica» y el motivo.
