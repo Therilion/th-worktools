@@ -30,6 +30,7 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 `feat(th-pr-review): show untested areas in the report`
 - «Pruebas realizadas» lista las suites que no corrieron y avisa si el diff toca tests que ningún check ejecuta.
 - Cada hallazgo medio o mayor lleva «reproducido» o «deducido». Si tiene partes de los dos tipos, se dice cuál es cuál, también en el comentario que se publica.
+- `## Seguridad` aparece siempre en el informe; si no aplica, dice «no aplica» y el motivo.
 - **Typecheck en rojo con errores solo fuera del diff:** borrar las salidas compiladas que git ignora y repetir una vez sin la caché de Nx (`NX_SKIP_NX_CACHE=true`), antes de atribuirlo al PR; el informe anota las dos corridas. No se omite la caché siempre: alargaría cada corrida y cada mutación, con un corte a los 540 s.
 
 ### Historia 4 — Pruebas temporales

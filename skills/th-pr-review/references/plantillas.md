@@ -25,13 +25,16 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 |---|---|---|
 | <nombre de la comprobación> | `<comando>` | <resultado; en `test` y `mutate`, con `exit <n>` y si hubo corte de tiempo; si es reutilizado, «de la revisión #<K>: <resultado>»> |
 
+- **Suites que no corrieron:** <suite y motivo de cada una | «ninguna»>
+- **Tests del diff que ningún check ejecuta:** <archivos | «ninguno» | «no comprobado»>
+
 ## Hallazgos
 <Añade «ya comentado: <url>» a los que ya estén en el PR.>
 ### Críticos / mayores
-- **[archivo:línea]** <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
+- **[archivo:línea]** (<reproducido | deducido | qué parte es cada una>) <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
 ### Medios
-- **[archivo:línea]** <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
+- **[archivo:línea]** (<reproducido | deducido | qué parte es cada una>) <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
 ### Menores / nitpicks / dudas
 - …
@@ -46,7 +49,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 <Qué cubren, qué no, tests que repiten la implementación, mocks que ocultan la lógica o errores simulados que ni el código ni la dependencia real lanzan.>
 
 ## Seguridad
-<Solo si el PR toca secretos, validación de entradas o permisos; no repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido, sin OK o sin dependencias) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
+<Siempre. Si el PR no toca secretos, validación de entradas ni permisos: «no aplica» y el motivo, sin tabla. No repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido, sin OK o sin dependencias) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
 | Formato | Fuente | Cómo se probó | Resultado |
 |---|---|---|---|
 | <formato o forma de acceso> | <doc del repo / ayuda local / web / código> | <comando ejecutado o «razonado sobre el código»> | <bloqueado / se salta el arreglo / sin resultado> |
