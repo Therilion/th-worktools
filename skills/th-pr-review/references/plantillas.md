@@ -41,7 +41,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 - <todos, también los que no van al `## Summary`>
 
 ## Cumplimiento de especificación
-<Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple (con un test que pasó, un comando o el código en archivo:línea, y el caso de fallo revisado; en documentación basta archivo:línea) / no cumple / no cubierto (el diff no lo aborda) / no comprobado (sin evidencia).>
+<Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple (con un test que pasó, un comando o el código en archivo:línea, y el caso de fallo revisado; en documentación basta archivo:línea, salvo si describe un esquema o contrato: comparado campo por campo) / no cumple / no cubierto (el diff no lo aborda) / no comprobado (sin evidencia).>
 
 ## Convenciones
 <Qué se respeta y qué no, con referencia al código existente que sirve de patrón.>
