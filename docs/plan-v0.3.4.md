@@ -52,9 +52,15 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 - Se mira en el informe: datos seguidos fuera del diff, evidencia en cada «cumple», suites que no corrieron, comentarios previos marcados y `event` coherente con el texto.
 - La prueba temporal y la repetición del typecheck se comprueban si el PR da ocasión; si no, se anotan aquí como no probadas en un caso real.
 
+**Resultado (2026-12-24):** dos revisiones reales con Gemini 4 Neon, en PRs propios (uno de código y otro de documentación), comprobadas después contra el código por una sesión de Claude.
+- **Funcionó:** siguió los datos fuera del diff y encontró un fallo mayor que el autor corrigió; marcó «deducido» y la frecuencia; listó las suites que no corrieron; leyó los comentarios después de fijar los hallazgos; `event` y texto coherentes; «Seguridad» siempre visible.
+- **Falló y se corrigió antes del release:** un «cumple» falso en una guía que omitía valores del esquema, facilitado por la excepción para documentación de la historia 1; y un «score 100 %» que no avisaba de una línea cambiada sin mutantes.
+- **Pasó a `ideas.md`:** citas con la línea equivocada, pruebas de seguridad que se podían aislar y no se ofrecieron, y dos causas en la misma línea.
+- **No probado en un caso real:** la prueba temporal, la repetición del typecheck, los hallazgos «ya comentado», una re-revisión, la publicación y estos dos arreglos.
+
 ## 4. Definition of Done — v0.3.4
-- [ ] Historias 1 a 5 mergeadas con squash, con la referencia actualizada en cada una.
-- [ ] Ideas del typecheck y de las pruebas temporales borradas de `ideas.md` en las historias 3 y 4.
-- [ ] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
-- [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
+- [x] Historias 1 a 5 mergeadas con squash, con la referencia actualizada en cada una.
+- [x] Ideas del typecheck y de las pruebas temporales borradas de `ideas.md` en las historias 3 y 4.
+- [x] `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en macOS y Ubuntu.
+- [x] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
 - [ ] PR de release-please mergeado: release `v0.3.4`.
