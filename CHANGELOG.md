@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.4](https://github.com/Therilion/th-worktools/compare/v0.3.3...v0.3.4) (2026-12-24)
+
+
+### Features
+
+* **th-pr-review:** confirm major findings with a temporary test ([#82](https://github.com/Therilion/th-worktools/issues/82)) ([06fd0d2](https://github.com/Therilion/th-worktools/commit/06fd0d2a263b093e89eccb5a91f67361ec2444cf))
+* **th-pr-review:** keep findings independent from earlier reviews ([#80](https://github.com/Therilion/th-worktools/issues/80)) ([ef01c87](https://github.com/Therilion/th-worktools/commit/ef01c876807861410a829edc3ebf11afba96fdba))
+* **th-pr-review:** keep review comments general and consistent ([#83](https://github.com/Therilion/th-worktools/issues/83)) ([0fb78d6](https://github.com/Therilion/th-worktools/commit/0fb78d6599c1d73760abfdf9a7013bd902ce1049))
+* **th-pr-review:** show untested areas in the report ([#81](https://github.com/Therilion/th-worktools/issues/81)) ([f396050](https://github.com/Therilion/th-worktools/commit/f396050ac4712b100859821d22c23d6f3cd8b827))
+* **th-pr-review:** trace data beyond the diff and require evidence ([#79](https://github.com/Therilion/th-worktools/issues/79)) ([ee27c68](https://github.com/Therilion/th-worktools/commit/ee27c68439a8261c546569c84ff7f491b08c8243))
+
+
+### Bug Fixes
+
+* **th-pr-review:** stop reports from overstating their evidence ([#85](https://github.com/Therilion/th-worktools/issues/85)) ([bfb6cac](https://github.com/Therilion/th-worktools/commit/bfb6cac8be2319a809a06b82af45dffe03994a5a))
+
 ## [0.3.3](https://github.com/Therilion/th-worktools/compare/v0.3.2...v0.3.3) (2026-12-22)
 
 
