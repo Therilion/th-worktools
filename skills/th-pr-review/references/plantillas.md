@@ -38,7 +38,7 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 - **[archivo:línea]** (<reproducido | deducido | qué parte es cada una>) <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
 ### Menores / nitpicks / dudas
-- …
+- <todos, también los que no van al `## Summary`>
 
 ## Cumplimiento de especificación
 <Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple (con un test que pasó, un comando o el código en archivo:línea, y el caso de fallo revisado; en documentación basta archivo:línea) / no cumple / no cubierto (el diff no lo aborda) / no comprobado (sin evidencia).>
@@ -83,7 +83,7 @@ Comentario sobre un rango de líneas.
 
 ## Summary
 
-Cuerpo de la review: resumen breve y hallazgos menores, nitpicks o dudas.
+Cuerpo de la review: resumen breve, los hallazgos que no van en línea y, como mucho, cinco menores, nitpicks o dudas.
 `````
 
 Reglas del formato (`th-review draft` y `th-review publish`):

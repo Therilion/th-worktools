@@ -45,6 +45,7 @@ Patch de `th-pr-review`: revisiones más completas y parejas entre modelos. Vien
 - El texto no contradice el `event`: si cambia uno, se revisa el otro antes de `draft` y de `publish`, sin corregir en silencio lo que editó el usuario.
 - Describir el problema para cualquier consumidor; nombrar a uno concreto solo si el defecto es exclusivo de él.
 - En `## Summary`, como mucho cinco menores, los que cambiarían lo que hace el autor. El resto queda en `report.md`.
+- En un commit aparte, cuatro huecos anteriores que encontró el code review de la 4: arreglos incompletos y `event`, errores del typecheck sobrescritos, mutantes tras una repetición cortada y aviso de credenciales al reinstalar.
 
 ## 3. Comprobación manual antes del release
 - Una revisión normal del siguiente PR real, sin repetir la comparación entre modelos.
