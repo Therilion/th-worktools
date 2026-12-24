@@ -26,22 +26,22 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 
 ## Hallazgos
 ### Críticos / mayores
-- **[archivo:línea]** <descripción y por qué importa>
+- **[archivo:línea]** <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
 ### Medios
-- **[archivo:línea]** <descripción y por qué importa>
+- **[archivo:línea]** <descripción y por qué importa> <si falla en ejecución: «Frecuencia: … (medida | estimada)»>
 
 ### Menores / nitpicks / dudas
 - …
 
 ## Cumplimiento de especificación
-<Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple / no cumple / no cubierto.>
+<Punto por punto contra el ticket y la documentación consultada (o contra el comportamiento actual de la base), indicando si el diff cubre lo que pide el ticket: cumple (con un test que pasó, un comando o el código en archivo:línea, y el caso de fallo revisado; en documentación basta archivo:línea) / no cumple / no cubierto (el diff no lo aborda) / no comprobado (sin evidencia).>
 
 ## Convenciones
 <Qué se respeta y qué no, con referencia al código existente que sirve de patrón.>
 
 ## Efectividad de los tests
-<Qué cubren, qué no, tests que repiten la implementación o mocks que ocultan la lógica.>
+<Qué cubren, qué no, tests que repiten la implementación, mocks que ocultan la lógica o errores simulados que ni el código ni la dependencia real lanzan.>
 
 ## Seguridad
 <Solo si el PR toca secretos, validación de entradas o permisos; no repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido, sin OK o sin dependencias) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
