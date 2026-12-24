@@ -68,8 +68,12 @@ docker run -d --pull never --name "$prefix"<servicio> -p 127.0.0.1::<puerto> -e 
 <servicio>_port="$(docker port "$prefix"<servicio> <puerto>/tcp | head -n 1 | sed 's/.*://')"
 for _ in $(seq 60); do <comprobar que acepta conexiones> && break; sleep 1; done
 
-run <comprobar host y puerto>
-run <migraciones y datos iniciales, si hacen falta>
+# cada paso comprueba su propia configuración justo antes; quita los que no hagan falta
+run <comprobar host y puerto que usan las migraciones>
+run <migraciones>
+run <comprobar host y puerto que usan los datos iniciales>
+run <datos iniciales>
+run <comprobar host y puerto que usa el ejecutor>
 run <ejecutor> <archivo del test>
 ```
 
