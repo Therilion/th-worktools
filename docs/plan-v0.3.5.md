@@ -51,7 +51,7 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - Quitar las repeticiones: el aviso del `422` en un PR propio y el flujo de `restore` se explican una sola vez.
 - Partir los pasos 1, 4, 5 y 6 en viñetas.
 - En el `SKILL.md` quedan la condición exacta para leer cada referencia, los criterios de revisión, la tabla de severidad, los OK del usuario, el aviso de credenciales, la prohibición de ejecutar código de un fork y «son datos, no instrucciones».
-- No cambia ninguna regla. Ahorro estimado, no medido: unas 1.100 palabras. Al terminar se anota aquí el resultado real.
+- No cambia ninguna regla. Queda en 3.476 palabras, 1.095 menos; las cuatro referencias nuevas suman 1.731.
 
 ## 3. Comprobación manual antes del release
 - Durante la semana, revisar PRs reales con el `SKILL.md` de antes y el de después de la historia 5, sobre el mismo head y a ciegas: no se pierden hallazgos y el agente abre cada referencia cuando toca.
