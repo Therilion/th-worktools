@@ -3,7 +3,7 @@
 > Reglas permanentes del proyecto: principios, convenciones de skills y scripts, compatibilidad, configuración, seguridad y cómo se versiona. Si algo cambia, se actualiza aquí primero.
 > Los planes de cada versión (`docs/plan-v*.md`) guardan las decisiones de esa versión y por qué se tomaron; `docs/<skill>.md` es la referencia del comportamiento actual.
 
-**Versión en curso:** v0.3.4, plan en [`plan-v0.3.4.md`](plan-v0.3.4.md).
+**Versión en curso:** v0.3.5, plan en [`plan-v0.3.5.md`](plan-v0.3.5.md).
 
 ---
 

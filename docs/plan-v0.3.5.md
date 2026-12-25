@@ -1,0 +1,52 @@
+# th-worktools — Plan de desarrollo v0.3.5
+
+Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review` y arregla tres fallos de `th-worktree`. Las cuatro historias vienen de [`ideas.md`](ideas.md).
+
+## 1. Decisiones tomadas
+- **Versión:** `0.3.5`, sin `Release-As`. El PR de release-please se mergea tras la última historia.
+- **Orden:** de la 1 a la 4, nunca en paralelo: la 1 y la 2 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
+- **Scripts:** solo cambian los de `th-worktree` (historia 3). `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
+- **shellcheck:** no se fija la versión de la CI. Hasta la historia 4, la 0.12 local da 52 avisos `SC2337` conocidos; las historias anteriores no añaden ninguno.
+- **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), `list --remote` y otros gestores de dependencias.
+
+## 2. Historias
+### Historia 1 — `SKILL.md` más corto
+`refactor(th-pr-review): move test and mutation details to references`
+- Hoy tiene 4.712 palabras, unas 1.300 en los pasos 4 y 5. Objetivo: menos de 4.000.
+- Dos archivos nuevos en `references/`, que se leen solo si hacen falta: `typecheck-nx.md` (typecheck en rojo solo fuera del diff) y `mutacion-manual.md`.
+- En el `SKILL.md` quedan cuándo leer cada uno, los OK del usuario, el aviso de credenciales y la prohibición de ejecutar código de un fork.
+- Se mueve el texto sin cambiar ninguna regla.
+- `tests/lint-skills.sh` solo mira `SKILL.md`: pasa a comprobar también las rutas a scripts de `references/*.md`.
+
+### Historia 2 — Informes más fiables
+`fix(th-pr-review): verify citations and isolate security tests`
+- **Citas:** antes de `draft`, abrir cada `archivo:línea` de `report.md` y `comments.md` y comprobar que contiene lo que se afirma; si no, corregir la línea o quitar la afirmación.
+- **Dos causas en la misma línea:** un solo comentario que nombre las dos, con la severidad más alta. En el informe siguen siendo dos hallazgos.
+- **Pruebas de seguridad sin dependencias:** si la lógica del arreglo se puede ejecutar aislada, ofrecerlo con las mismas condiciones de hoy (PR del propio repo, OK del usuario, carpeta temporal, sin credenciales) y marcar qué parte queda «deducida».
+- **Fuentes:** el resumen de un buscador no vale; hay que abrir la página y citarla.
+
+### Historia 3 — Tres fallos de `th-worktree`
+`fix(th-worktree): check local state before closing or creating`
+
+Reproducidos el 2026-12-25 en un repo de prueba en macOS.
+- **`close --yes` desde dentro del worktree:** con la ruta en otras mayúsculas (APFS) borra el directorio actual y sale con `0`. Usar `is_same_or_ancestor` en `close.sh`; debe salir con `4` sin borrar nada.
+- **`new` sin red con una rama que ya existe en local:** sale con «cannot read origin». Mirar `refs/heads/<rama>` antes de `ls-remote`; debe salir con `4` y «branch already exists».
+- **Symlink roto en el destino:** `new` y `checkout` salen con `1` al fallar `git worktree add`. Comprobar también `-L` en `worktree_dest`; debe salir con `4` y «destination already exists», sin red. `pr` ya lo hace.
+- Un test por fallo, escrito antes que el arreglo. El de mayúsculas se omite, avisando, si el sistema de archivos las distingue (Linux).
+
+### Historia 4 — Tests sin carreras con `grep -q`
+`test: stop piping into grep -q under pipefail`
+- Quitar los 52 avisos `SC2337`, repartidos en 13 archivos de `tests/smoke/`: con `pipefail`, `grep -q` puede cerrar la tubería antes de tiempo y hacer fallar una aserción correcta.
+- `grep -q … <<<"$var"` para variables y `grep -q … < <(cmd)` para comandos.
+- `< <(cmd)` ignora el código de salida de `cmd`: donde la aserción dependa de él, guardar antes la salida en una variable. Cuidado sobre todo con las negadas, que pasarían si `cmd` falla.
+
+## 3. Comprobación manual antes del release
+- Una revisión de un PR propio real: citas con la línea correcta y ninguna regla perdida al mover texto a `references/`.
+- Lo que la v0.3.4 no probó en un caso real, si el PR da ocasión: prueba temporal, repetición del typecheck, hallazgos «ya comentado», re-revisión y publicación. Lo que no se pruebe se anota aquí.
+
+## 4. Definition of Done — v0.3.5
+- [ ] Historias 1 a 4 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
+- [ ] Ideas implementadas borradas de `ideas.md` en su historia.
+- [ ] `shellcheck` 0.12 en local sin avisos; `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en la CI.
+- [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
+- [ ] PR de release-please mergeado: release `v0.3.5`.
