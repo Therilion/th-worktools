@@ -46,6 +46,8 @@ new_worktree() {
   fi
   echo "th-wt: fetching origin/$base" >&2
   fetch_origin_branch "$base" || die 4 "base branch not found on origin (or fetch failed): $base"
+  # Re-checked after network calls: a concurrent creation at the same commit would otherwise be deleted by add_branch_worktree's rollback.
+  ! git show-ref --verify --quiet "refs/heads/$branch" || die 4 "branch already exists: $branch"
   add_branch_worktree "$branch" "$dest" "refs/remotes/origin/$base"
   apply_repo_conf "$dest" "$branch"
   install_deps "$dest"

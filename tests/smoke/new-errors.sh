@@ -259,3 +259,28 @@ case "$err" in *"cannot read origin"*) fail "$name: consultó origin antes de va
 [ -L "$dest" ] || fail "$name: el symlink desapareció o dejó de ser symlink"
 [ "$(readlink "$dest")" = "$target_before" ] || fail "$name: cambió el destino del symlink"
 pass "$name"
+
+name="new si otra ejecución crea la rama local durante el fetch → exit 4 \"branch already exists\", sin borrarla ni crear el destino"
+shim="$TMP/bin-carrera-fetch"
+mkdir -p "$shim"
+real_git="$(command -v git)"
+cat >"$shim/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = fetch ]; then
+  rc=0
+  "$real_git" "\$@" || rc=\$?
+  "$real_git" -C "$TMP/repo" branch feature/race-fetch refs/remotes/origin/main
+  exit "\$rc"
+fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$shim/git"
+dest="$HOME/.worktrees/acme/demo/feature-race-fetch"
+expected_oid="$(git -C "$TMP/repo" rev-parse refs/remotes/origin/main)"
+rc=0
+err="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" new feature/race-fetch 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4 (rama restante=[$(git -C "$TMP/repo" branch --list feature/race-fetch)]): [$err]"
+case "$err" in *"branch already exists: feature/race-fetch"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+[ "$(git -C "$TMP/repo" rev-parse -q --verify refs/heads/feature/race-fetch || true)" = "$expected_oid" ] || fail "$name: la rama no existe o cambió de commit"
+{ [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || fail "$name: se creó el destino"
+pass "$name"
