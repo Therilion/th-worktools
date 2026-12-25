@@ -134,6 +134,24 @@ Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo rev
   ```
   Tras aplicar las correcciones, una segunda pasada corta: «Revisa solo el diff de las correcciones al plan: ¿resuelven los must-fix sin introducir nada nuevo?».
 
+## Revisión de PR con subagentes (`th-pr-review-2`)
+
+Prueba de concepto: un clon de `th-pr-review` que delega algunas partes en subagentes, para comparar las revisiones de los dos sobre los mismos PRs. Si no mejora los hallazgos, se descarta.
+
+- **Agente principal:** prepara el PR, corre los tests, revisa el diff completo, decide los hallazgos, escribe el informe y pide todos los OK. También es el orquestador. La revisión del diff no se reparte: seguir un valor de origen a destino exige verlo todo junto.
+- **Verificador** (la parte con más valor esperado): antes de `draft`, intenta refutar cada hallazgo y comprueba las citas de `report.md`. Solo lectura, sin ejecutar código del PR ni leer sus comentarios. Informa; el principal decide y edita, porque un revisor también propone correcciones erróneas (ver «Revisión cruzada del plan»).
+- **Experto en documentación:** primero entrega las reglas y contratos que afectan a los archivos cambiados, con cita `archivo:línea`; después responde dudas. Solo con preguntas no basta: el principal no pregunta por una regla que no conoce. Usarlo a partir de un umbral de tokens (`th-ctx` ya los estima); por debajo, leer directamente.
+- **Seguridad:** solo si el PR lo necesita, y lo decide el principal. El subagente investiga los formatos de entrada y propone las pruebas; se ejecutan tras el OK del usuario.
+- **Publicar:** separado de la revisión y sin subagente; todo lo que necesita está en disco, así que puede ir en una sesión nueva. Sin cambios respecto a `comments.draft.md` y con el mismo head, publicar sin releer todo; con cambios, revisar solo esos. Mirar siempre si la cuenta ya tiene una review en ese commit.
+- **Orden:** empezar por el verificador y publicar; el experto, al final, porque su beneficio es el menos claro.
+- **Dónde vive el clon:** fuera del kit (p. ej. `~/.claude/skills/th-pr-review-2/`), solo con `SKILL.md` y `references/`, llamando a los scripts de `th-pr-review`. Dentro de `skills/`, `install.sh` lo instalaría y los dos `th-review` chocarían en `~/.local/bin`.
+- **Cómo comparar:**
+  - Clonar la versión que ya incluya la historia 5 de la v0.3.5, para que la única diferencia sean los subagentes.
+  - Mismo PR, mismo head y mismo modelo, en sesiones nuevas y sin memorias del PR. Más de una corrida por skill, si se puede.
+  - Los dos skills usan la misma carpeta `pr-reviews/pr-<n>/`: tras cada corrida, mover `report.md`, `comments.md` y `comments.draft.md` fuera de ella. No publicar hasta terminar todas: `start` abriría una re-revisión y la siguiente corrida vería los comentarios.
+  - Evaluar a ciegas, con nombres neutros: hallazgos reales, falsos positivos, hallazgos perdidos, citas erróneas, tokens y tiempo.
+- **Por comprobar:** si Antigravity permite seguir preguntando a un subagente ya lanzado. Sin subagentes, el agente principal hace él mismo cada parte.
+
 ## `th-evaluate` (descartado)
 
 Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) analizan una idea, un ticket o una decisión antes de implementarla, y el agente principal sintetiza un plan. Era la candidata a la v0.4. Se descartó tras probarlo en 4 casos con resultado conocido (2026-12-21), comparado a ciegas por un juez de otra sesión. En las historias 2 y 6 de la v0.3.2 se compararon un solo agente, un trío solo Claude y un trío con agy de atacante; en dos decisiones ya tomadas (versión tras la 0.3.1 y `th-integration-context`), un solo agente sin roles, un trío encadenado y un trío en paralelo con agy.
@@ -158,6 +176,7 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
 
 ## Transversal
 
+- Reducir los textos redundantes de los `SKILL.md`: quitar repeticiones y mover a `references/` lo que solo hace falta en algunos casos, con la condición exacta de lectura en el `SKILL.md`. `th-pr-review` se hace en la historia 5 de la v0.3.5. Queda `th-worktree`: 3.508 palabras, 3.136 en una sola lista de «Reglas» que se carga entera aunque se use un único subcomando; candidato a una referencia por subcomando (`close`, `list`, `pr`…). `th-repo-context` (456 palabras) no lo necesita.
 - Unificar la configuración de los skills: hoy `th-worktree` lee `repos/<owner>[/<repo>].conf`, `th-ctx` su propio `ctx.conf` global (solo `exclude` y `docs`) y `th-review` su propio `review.conf` global (`deps-prefix <owner> <comando>`, duplicado del `.conf` de `th-worktree`), porque los skills no comparten archivos. Un formato común permitiría exclusiones o prefijos por repo u organización en un solo lugar, y que `th-ctx index` leyera el `.conf` de `th-worktree` (también el de la organización) para indexar sus enlaces aunque estén fuera de las rutas habituales. Hay que decidir quién define y valida el formato: hoy `th-wt` rechaza con `4` toda acción que no conoce.
 - Varias cuentas o hosts de GitHub: hoy `list --remote` consulta `gh` con `owner/repo` (github.com, o `GH_HOST` para Enterprise) y no entiende alias SSH. Idea: un configurador propio de multicuentas (una o varias keys por cuenta) en el directorio de configuración, que resuelva cuenta y host por repo. Además, `th-review` (`resolve_pr_worktree`) descarta el host de `origin` y llama a `gh ... --repo owner/repo`, así que en GitHub Enterprise Server (host propio) `test` y `publish` consultarían `github.com` (Enterprise Cloud en `github.com` no está afectado); arreglo: pasar `HOST/OWNER/REPO` o `GH_HOST`.
 - `awk -v` interpreta las `\` de las rutas (`validate_diff_lines` en `th-review`, la raíz en `th-wt link`): un comentario en `src/a\b.ts` sale como fuera del diff y un `TH_WORKTREES_ROOT` con `\` no encuentra el worktree. Pasarlas por `ENVIRON`, como `bad_usage`.
