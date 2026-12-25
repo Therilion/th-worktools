@@ -17,7 +17,7 @@ out="$(cd "$TMP/repo" && "$WT" new feature/x --json 2>/dev/null)" || fail "$name
 out="$(cd "$TMP/repo" && "$WT" list --json 2>/dev/null)" || fail "$name: th-wt list falló"
 [ "$(printf '%s' "$out" | jq -r '.worktrees[].path')" = "$dest" ] || fail "$name: list no lo encuentra: [$out]"
 out="$(cd "$TMP/repo" && "$WT" close feature/x 2>&1)" || fail "$name: close sin --yes falló: [$out]"
-printf '%s\n' "$out" | grep -qF "$dest" || fail "$name: el plan no tiene la ruta: [$out]"
+grep -qF "$dest" <<<"$out" || fail "$name: el plan no tiene la ruta: [$out]"
 [ -d "$dest" ] || fail "$name: close sin --yes borró el directorio"
 out="$(cd "$TMP/repo" && "$WT" close feature/x --yes 2>&1)" || fail "$name: close --yes falló: [$out]"
 [ ! -e "$dest" ] || fail "$name: close --yes no borró el directorio"

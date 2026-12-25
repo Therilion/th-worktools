@@ -43,7 +43,7 @@ dest="$HOME/.worktrees/acme/demo/feature-idx"
 index_wt "$dest"
 out="$(cd "$TMP/repo" && "$WT" close feature/idx 2>&1)" || fail "$name: dry-run falló: [$out]"
 case "$out" in *codegraph*) fail "$name: el dry-run menciona codegraph: [$out]" ;; esac
-printf '%s\n' "$out" | grep -qE 'ignored: +none' || fail "$name: ignored != none: [$out]"
+grep -qE 'ignored: +none' <<<"$out" || fail "$name: ignored != none: [$out]"
 out="$(cd "$TMP/repo" && "$WT" close feature/idx --json 2>/dev/null)" || fail "$name: dry-run --json falló"
 [ "$(jq -c .ignored <<<"$out")" = '[]' ] || fail "$name: ignored=[$(jq -c .ignored <<<"$out")]"
 [ -d "$dest/.codegraph" ] || fail "$name: el dry-run borró .codegraph"

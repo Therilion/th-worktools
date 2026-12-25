@@ -59,7 +59,7 @@ reject_link "$name" feature/lke "$CONF:2: .cache is not ignored by git in the wo
 { [ ! -e "$dest/.wiki" ] && [ ! -L "$dest/.wiki" ]; } || fail "$name: enlazó .wiki pese al error"
 [ -d "$dest" ] || fail "$name: se borró el worktree"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/lke || fail "$name: se borró la rama"
-git -C "$TMP/repo" worktree list | grep -qF "$dest" || fail "$name: git ya no registra el worktree"
+{ wts="$(git -C "$TMP/repo" worktree list)" && grep -qF "$dest" <<<"$wts"; } || fail "$name: git ya no registra el worktree"
 pass "$name"
 
 name="link con un symlink ajeno en una ruta no ignorada sale con 4 por ruta ocupada, sin fatal: de git"

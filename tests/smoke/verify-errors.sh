@@ -34,7 +34,7 @@ run_verify() {
   out="$(PATH="$p" "$VERIFY" "$@" 2>&1)" || rc=$?
 }
 # has <línea>: la salida contiene esa línea exacta
-has() { printf '%s\n' "$out" | grep -qxF "$1"; }
+has() { grep -qxF "$1" <<<"$out"; }
 installed() {
   reset_home
   run_install "$BOTH" --link-here --yes
@@ -157,5 +157,5 @@ installed
 run_verify "$BINP" --agents codex
 [ "$rc" = 2 ] || fail "$name: exit=$rc, esperado 2: [$out]"
 case "$out" in *"unsupported agent: codex (supported: claude, agy)"*) ;; *) fail "$name: mensaje inesperado: [$out]" ;; esac
-if printf '%s\n' "$out" | grep -q '^ok '; then fail "$name: comprobó algo: [$out]"; fi
+if grep -q '^ok ' <<<"$out"; then fail "$name: comprobó algo: [$out]"; fi
 pass "$name"

@@ -11,6 +11,7 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - Que `--base` acepte tags y SHAs (hoy es siempre `origin/<rama>`).
 - `th-wt new`/`checkout`: ramas distintas con el mismo nombre normalizado (`feature/a-b` y `feature-a/b` → `feature-a-b`) chocan; la segunda sale con «destination already exists» sin decir qué rama ocupa la ruta.
 - `th-wt checkout` de una rama abierta en un worktree «prunable» (directorio borrado a mano): sale con 4 y da una ruta que ya no existe; sugerir `git worktree prune`.
+- `th-wt new`/`checkout`: si otra ejecución crea la misma rama, en el mismo commit, justo antes de `git worktree add`, la limpieza de `add_branch_worktree` borra esa rama ajena (`update-ref -d` solo comprueba que siga apuntando a `$start`). `new` vuelve a mirar la rama tras el fetch, así que la ventana es mínima; `checkout --remote` no lo hace y la suya dura todo el fetch (reproducido en los dos). `pr` usa la misma función y no se probó.
 - Registro de la base de cada worktree (en `~/.worktrees/<owner>/<repo>/`) para soportar ramas apiladas sin PR y mostrar el árbol del stack en `list`.
 - `th-wt list`: con `$HOME` como repo de dotfiles, un worktree sin `.git` informa el estado de ese repo (`git status` sube por los directorios padre) en lugar de `dirty: null`.
 - `th-wt list`: un proceso `jq` por worktree; unirlos en una sola llamada si hay decenas de worktrees. Con `--remote` suma otros dos por rama no contenida y el aviso del límite relee todas las filas: armar un mapa rama → PR más reciente con una sola llamada a `jq` antes del bucle.
@@ -168,7 +169,6 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
 - `install.sh`: ofrecer instalar codegraph si no está instalado, con un flag explícito (p. ej. `--with-codegraph`), sin prompts y sin volverlo obligatorio: el kit sigue funcionando sin él.
 - Versionar cada skill por separado con release-please: un paquete por skill en `release-please-config.json` (tag `<skill>-vX.Y.Z` y changelog propio) y `exclude-paths` en el paquete raíz. Mientras `install.sh` instale el kit completo, esa versión solo informa.
 - Lint de skills más estricto: comprobar `description` y `disable-model-invocation` en los skills con efectos secundarios.
-- CI: shellcheck usa la versión que trae `ubuntu-latest` (0.9) y en local la 0.11; fijar la versión (binario descargado con checksum) si un aviso nuevo hace diferir ambos. Ya pasa con la 0.12: `SC2337` marca 53 `printf … | grep -q` y `cmd | grep -q` en 13 archivos de `tests/smoke/` (con `pipefail`, el `SIGPIPE` del lado izquierdo puede hacer fallar la aserción). Cambiarlos por `grep -q … <<<"$var"` y `grep -q … < <(cmd)`, que valen en Bash 3.2 y en la 0.9.
 - Test de `list --remote` con el fetch fallando: fuerza el fallo con un archivo `.lock`, que solo bloquea con el backend de refs `files`. Cuando `reftable` sea el predeterminado de git, condicionarlo con `git rev-parse --show-ref-format` o buscar otra forma de hacer fallar el fetch.
 
 ## Transversal
