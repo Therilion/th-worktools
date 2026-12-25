@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.5](https://github.com/Therilion/th-worktools/compare/v0.3.4...v0.3.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **th-pr-review:** verify citations and isolate security tests ([#87](https://github.com/Therilion/th-worktools/issues/87)) ([e6b6cbf](https://github.com/Therilion/th-worktools/commit/e6b6cbfc99bc423248bdac9aae2f128aa8fcd115))
+* **th-worktree:** check local state before closing or creating ([#89](https://github.com/Therilion/th-worktools/issues/89)) ([fa64140](https://github.com/Therilion/th-worktools/commit/fa64140e63b9e0b367348eef1bdcb0064c7b0135))
+
 ## [0.3.4](https://github.com/Therilion/th-worktools/compare/v0.3.3...v0.3.4) (2026-12-24)
 
 
