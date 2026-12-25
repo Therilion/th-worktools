@@ -170,6 +170,7 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
 - Versionar cada skill por separado con release-please: un paquete por skill en `release-please-config.json` (tag `<skill>-vX.Y.Z` y changelog propio) y `exclude-paths` en el paquete raíz. Mientras `install.sh` instale el kit completo, esa versión solo informa.
 - Lint de skills más estricto: comprobar `description` y `disable-model-invocation` en los skills con efectos secundarios.
 - Test de `list --remote` con el fetch fallando: fuerza el fallo con un archivo `.lock`, que solo bloquea con el backend de refs `files`. Cuando `reftable` sea el predeterminado de git, condicionarlo con `git rev-parse --show-ref-format` o buscar otra forma de hacer fallar el fetch.
+- `tests/smoke/review-test.sh` falla con «Argument list too long» si el entorno trae exportada una variable `out`: al reasignarla sigue exportada, y con una salida grande supera el límite de tamaño del entorno. Basta con quitarla (`unset out`) al empezar, como ya hace `tests/lib.sh` con otras variables.
 
 ## Transversal
 
