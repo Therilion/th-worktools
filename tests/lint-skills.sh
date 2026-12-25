@@ -5,21 +5,15 @@ ROOT="$(cd -P "$(dirname "$0")/.." && pwd)"
 status=0
 err() { echo "lint: $1" >&2; status=1; }
 
-for dir in "$ROOT"/skills/th-*/; do
-  folder="$(basename "$dir")"
-  file="$dir/SKILL.md"
-  [ -f "$file" ] || { err "$folder: falta SKILL.md"; continue; }
-
-  name="$(awk '/^---$/ { n++; next } n == 1 && /^name:/ { sub(/^name:[ ]*/, ""); print; exit }' "$file")"
-  [ "$name" = "$folder" ] || err "$folder: name='$name' no coincide con la carpeta"
-
+check_script_paths() {
+  local label="$1" path="$2" item
   # Cada aparición de scripts/ debe usar la ruta fija de un skill th-* entre comillas dobles y sin ${…}
   # (Claude Code no auto-aprueba comandos con llaves de variable).
   while IFS= read -r item; do
     if [ "$item" = "BAD" ]; then
-      err "$folder: ruta scripts/ sin la forma fija \"\$HOME/.local/share/th-worktools/skills/<skill>/scripts/…\" (sin \${…})"
+      err "$label: ruta scripts/ sin la forma fija \"\$HOME/.local/share/th-worktools/skills/<skill>/scripts/…\" (sin \${…})"
     else
-      [ -f "$ROOT/skills/$item" ] || err "$folder: ruta scripts/ referencia script inexistente '$item'"
+      [ -f "$ROOT/skills/$item" ] || err "$label: ruta scripts/ referencia script inexistente '$item'"
     fi
   done < <(LC_ALL=C awk '
     index($0, "scripts/") {
@@ -40,7 +34,22 @@ for dir in "$ROOT"/skills/th-*/; do
         s = substr(s, idx + 8)
       }
     }
-  ' "$file")
+  ' "$path")
+}
+
+for dir in "$ROOT"/skills/th-*/; do
+  folder="$(basename "$dir")"
+  file="$dir/SKILL.md"
+  [ -f "$file" ] || { err "$folder: falta SKILL.md"; continue; }
+
+  name="$(awk '/^---$/ { n++; next } n == 1 && /^name:/ { sub(/^name:[ ]*/, ""); print; exit }' "$file")"
+  [ "$name" = "$folder" ] || err "$folder: name='$name' no coincide con la carpeta"
+
+  check_script_paths "$folder/SKILL.md" "$file"
+  for ref in "$dir"/references/*.md; do
+    [ -f "$ref" ] || continue
+    check_script_paths "$folder/references/$(basename "$ref")" "$ref"
+  done
 done
 
 exit "$status"
