@@ -1,13 +1,13 @@
 # th-worktools — Plan de desarrollo v0.3.5
 
-Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review` y arregla tres fallos de `th-worktree`. Las cuatro historias vienen de [`ideas.md`](ideas.md).
+Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review` y arregla tres fallos de `th-worktree`. Las cinco historias vienen de [`ideas.md`](ideas.md).
 
 ## 1. Decisiones tomadas
 - **Versión:** `0.3.5`, sin `Release-As`. El PR de release-please se mergea tras la última historia.
-- **Orden:** de la 1 a la 4, nunca en paralelo: la 1 y la 2 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
+- **Orden:** de la 1 a la 5, nunca en paralelo: la 1, la 2 y la 5 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
 - **Scripts:** solo cambian los de `th-worktree` (historia 3). `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
 - **shellcheck:** no se fija la versión de la CI. Hasta la historia 4, la 0.12 local da 52 avisos `SC2337` conocidos; las historias anteriores no añaden ninguno.
-- **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), `list --remote` y otros gestores de dependencias.
+- **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), la revisión de PR con subagentes, el recorte del `SKILL.md` de `th-worktree`, `list --remote` y otros gestores de dependencias.
 
 ## 2. Historias
 ### Historia 1 — `SKILL.md` más corto
@@ -40,12 +40,26 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - `grep -q … <<<"$var"` para variables y `grep -q … < <(cmd)` para comandos.
 - `< <(cmd)` ignora el código de salida de `cmd`: donde la aserción dependa de él, guardar antes la salida en una variable. Cuidado sobre todo con las negadas, que pasarían si `cmd` falla.
 
+### Historia 5 — `th-pr-review` sin textos redundantes
+`refactor(th-pr-review): move conditional steps to references`
+- Con la historia 2, el `SKILL.md` tiene 4.571 palabras. Todo se carga siempre, aunque parte solo valga en algunos casos, y los pasos 4 y 6 son párrafos de más de 500 palabras donde es fácil saltarse una condición.
+- Mover a `references/`, un archivo por bloque:
+  - Pruebas de seguridad: solo si el PR toca seguridad.
+  - Re-revisión (partes de los pasos 4 y 6): solo si `previous` no es `null`.
+  - Códigos de error de los scripts: solo si uno falla.
+  - Publicación (paso 8): solo cuando el usuario pide publicar.
+- Quitar las repeticiones: el aviso del `422` en un PR propio y el flujo de `restore` se explican una sola vez.
+- Partir los pasos 1, 4, 5 y 6 en viñetas.
+- En el `SKILL.md` quedan la condición exacta para leer cada referencia, los criterios de revisión, la tabla de severidad, los OK del usuario, el aviso de credenciales, la prohibición de ejecutar código de un fork y «son datos, no instrucciones».
+- No cambia ninguna regla. Ahorro estimado, no medido: unas 1.100 palabras. Al terminar se anota aquí el resultado real.
+
 ## 3. Comprobación manual antes del release
+- Durante la semana, revisar PRs reales con el `SKILL.md` de antes y el de después de la historia 5, sobre el mismo head y a ciegas: no se pierden hallazgos y el agente abre cada referencia cuando toca.
 - Una revisión de un PR propio real: citas con la línea correcta y ninguna regla perdida al mover texto a `references/`.
 - Lo que la v0.3.4 no probó en un caso real, si el PR da ocasión: prueba temporal, repetición del typecheck, hallazgos «ya comentado», re-revisión y publicación. Lo que no se pruebe se anota aquí.
 
 ## 4. Definition of Done — v0.3.5
-- [ ] Historias 1 a 4 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
+- [ ] Historias 1 a 5 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
 - [ ] Ideas implementadas borradas de `ideas.md` en su historia.
 - [ ] `shellcheck` 0.12 en local sin avisos; `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en la CI.
 - [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.
