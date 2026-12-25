@@ -137,7 +137,7 @@ close_worktree() {
   fi
   if [ "$yes" = 1 ]; then
     here="$(pwd -P)"
-    case "$here/" in "$path/"*) die 4 "cannot close $path from inside it: run close from another directory" ;; esac
+    ! is_same_or_ancestor "$path" "$here" || die 4 "cannot close $path from inside it: run close from another directory"
     if [ "$del_wt" = false ]; then
       if [ "$locked" = true ]; then die 4 "$why (unlock it first: git worktree unlock $path)"
       else die 4 "$why (use --force to close anyway)"; fi

@@ -144,6 +144,37 @@ out="$(cd "$dest" && "$WT" close feature/c --yes 2>&1)" || rc=$?
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/c || fail "$name: se borró la rama"
 pass "$name"
 
+name="close --yes --force desde dentro del worktree con otras mayúsculas en la ruta → exit 4"
+case_insensitive=0
+touch "$TMP/case-check"
+[ ! -e "$TMP/CASE-CHECK" ] || case_insensitive=1
+rm -f "$TMP/case-check"
+if [ "$case_insensitive" = 0 ]; then
+  pass "$name (omitido: sistema de archivos sensible a mayúsculas)"
+else
+  (cd "$TMP/repo" && "$WT" new feature/cc) || fail "$name: th-wt new falló"
+  dest="$HOME/.worktrees/acme/demo/feature-cc"
+  dest_upper="$HOME/.worktrees/acme/demo/FEATURE-CC"
+  mkdir "$dest/sub"
+  echo sucio > "$dest/sucio.txt"
+  for label_cmd in "raíz (rama):$dest_upper:feature/cc" "subdirectorio (rama):$dest_upper/sub:feature/cc" "raíz (ruta):$dest_upper:$dest"; do
+    label="${label_cmd%%:*}"
+    rest="${label_cmd#*:}"
+    cwd="${rest%%:*}"
+    target="${rest#*:}"
+    rc=0
+    out="$(cd "$cwd" && "$WT" close "$target" --yes --force 2>&1)" || rc=$?
+    [ "$rc" = 4 ] || fail "$name: $label: exit=$rc, esperado 4: [$out]"
+    case "$out" in *"from inside it"*) ;; *) fail "$name: $label: el mensaje no dice 'from inside it': [$out]" ;; esac
+    [ -d "$dest" ] || fail "$name: $label: se borró el directorio"
+    [ -f "$dest/sucio.txt" ] || fail "$name: $label: se borró el archivo sin commit"
+    wts="$(git -C "$TMP/repo" worktree list --porcelain)"
+    case "$wts" in *"$dest"*) ;; *) fail "$name: $label: git worktree list ya no muestra el worktree" ;; esac
+    git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/cc || fail "$name: $label: se borró la rama"
+  done
+  pass "$name"
+fi
+
 name="close de un worktree con el directorio borrado lo muestra como faltante y lo cierra sin --force"
 (cd "$TMP/repo" && "$WT" new feature/m) || fail "$name: th-wt new falló"
 dest="$HOME/.worktrees/acme/demo/feature-m"

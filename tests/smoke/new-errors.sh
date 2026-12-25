@@ -227,3 +227,35 @@ err="$(cd "$TMP/repo" && "$WT" new feature/retry 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: (reintento) exit=$rc, esperado 0: [$err]"
 [ -d "$root_dir/feature-retry" ] || fail "$name: (reintento) no se creó el worktree"
 pass "$name"
+
+name="new con rama local existente y origin inaccesible → exit 4 \"branch already exists\", sin consultar origin ni crear nada"
+git -C "$TMP/repo" branch feature/local-offline
+oid_before="$(git -C "$TMP/repo" rev-parse refs/heads/feature/local-offline)"
+dest="$HOME/.worktrees/acme/demo/feature-local-offline"
+mv "$TMP/origin.git" "$TMP/origin.git.bak"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" new feature/local-offline 2>&1)" || rc=$?
+mv "$TMP/origin.git.bak" "$TMP/origin.git"
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"branch already exists: feature/local-offline"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+case "$err" in *"cannot read origin"*) fail "$name: consultó origin antes de mirar la rama local: [$err]" ;; esac
+[ "$(git -C "$TMP/repo" rev-parse refs/heads/feature/local-offline)" = "$oid_before" ] || fail "$name: cambió el OID de la rama"
+{ [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || fail "$name: se creó el destino"
+pass "$name"
+
+name="new con symlink roto en la ruta destino y origin inaccesible → exit 4 \"destination already exists\", sin red ni crear la rama"
+dest="$HOME/.worktrees/acme/demo/feature-dangling"
+mkdir -p "$(dirname "$dest")"
+ln -s "$TMP/no-existe-new" "$dest"
+target_before="$(readlink "$dest")"
+mv "$TMP/origin.git" "$TMP/origin.git.bak"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" new feature/dangling 2>&1)" || rc=$?
+mv "$TMP/origin.git.bak" "$TMP/origin.git"
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+case "$err" in *"destination already exists: $dest"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
+case "$err" in *"cannot read origin"*) fail "$name: consultó origin antes de validar el destino: [$err]" ;; esac
+[ -z "$(git -C "$TMP/repo" branch --list feature/dangling)" ] || fail "$name: se creó la rama"
+[ -L "$dest" ] || fail "$name: el symlink desapareció o dejó de ser symlink"
+[ "$(readlink "$dest")" = "$target_before" ] || fail "$name: cambió el destino del symlink"
+pass "$name"

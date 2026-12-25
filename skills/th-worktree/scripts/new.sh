@@ -28,6 +28,7 @@ new_worktree() {
   resolve_repo
   worktree_dest "$branch"
   read_repo_conf
+  ! git show-ref --verify --quiet "refs/heads/$branch" || die 4 "branch already exists: $branch"
 
   ls_out="$(git ls-remote --symref origin HEAD "refs/heads/$branch")" || die 4 "cannot read origin (unreachable or no access)"
   while IFS=$' \t' read -r f1 f2 f3; do
@@ -37,9 +38,7 @@ new_worktree() {
       remote_exists=1
     fi
   done <<<"$ls_out"
-  if git show-ref --verify --quiet "refs/heads/$branch" || [ -n "$remote_exists" ]; then
-    die 4 "branch already exists: $branch"
-  fi
+  [ -z "$remote_exists" ] || die 4 "branch already exists: $branch"
 
   if [ -z "$base" ]; then
     base="$default"

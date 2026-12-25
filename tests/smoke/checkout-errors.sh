@@ -230,3 +230,31 @@ err="$(cd "$TMP/repo" && PATH="$shim:$PATH" "$WT" checkout feature/fetch-fail --
 case "$err" in *"th-wt: fetch of origin/feature/fetch-fail failed"*) ;; *) fail "$name: mensaje inesperado: [$err]" ;; esac
 case "$err" in *"fatal: simulated fetch failure"*) ;; *) fail "$name: no imprimió el stderr de git fetch: [$err]" ;; esac
 pass "$name"
+
+name="checkout con symlink roto en la ruta destino → exit 4 \"destination already exists\", sin red ni tocar el symlink"
+git -C "$TMP/repo" branch feature/dangling-local
+dest1="$HOME/.worktrees/acme/demo/feature-dangling-local"
+mkdir -p "$(dirname "$dest1")"
+ln -s "$TMP/no-existe-co-local" "$dest1"
+target1="$(readlink "$dest1")"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/dangling-local 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: (a) exit=$rc, esperado 4: [$err]"
+case "$err" in *"destination already exists: $dest1"*) ;; *) fail "$name: (a) mensaje inesperado: [$err]" ;; esac
+[ -L "$dest1" ] || fail "$name: (a) el symlink desapareció o dejó de ser symlink"
+[ "$(readlink "$dest1")" = "$target1" ] || fail "$name: (a) cambió el destino del symlink"
+
+dest2="$HOME/.worktrees/acme/demo/feature-dangling-remote"
+ln -s "$TMP/no-existe-co-remote" "$dest2"
+target2="$(readlink "$dest2")"
+mv "$TMP/origin.git" "$TMP/origin.git.bak"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/dangling-remote --remote 2>&1)" || rc=$?
+mv "$TMP/origin.git.bak" "$TMP/origin.git"
+[ "$rc" = 4 ] || fail "$name: (b) exit=$rc, esperado 4: [$err]"
+case "$err" in *"destination already exists: $dest2"*) ;; *) fail "$name: (b) mensaje inesperado: [$err]" ;; esac
+case "$err" in *"cannot read origin"*) fail "$name: (b) consultó origin antes de validar el destino: [$err]" ;; esac
+[ -z "$(git -C "$TMP/repo" branch --list feature/dangling-remote)" ] || fail "$name: (b) se creó la rama"
+[ -L "$dest2" ] || fail "$name: (b) el symlink desapareció o dejó de ser symlink"
+[ "$(readlink "$dest2")" = "$target2" ] || fail "$name: (b) cambió el destino del symlink"
+pass "$name"
