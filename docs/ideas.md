@@ -168,7 +168,6 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
 - `install.sh`: ofrecer instalar codegraph si no está instalado, con un flag explícito (p. ej. `--with-codegraph`), sin prompts y sin volverlo obligatorio: el kit sigue funcionando sin él.
 - Versionar cada skill por separado con release-please: un paquete por skill en `release-please-config.json` (tag `<skill>-vX.Y.Z` y changelog propio) y `exclude-paths` en el paquete raíz. Mientras `install.sh` instale el kit completo, esa versión solo informa.
 - Lint de skills más estricto: comprobar `description` y `disable-model-invocation` en los skills con efectos secundarios.
-- CI: shellcheck usa la versión que trae `ubuntu-latest` (0.9) y en local la 0.11; fijar la versión (binario descargado con checksum) si un aviso nuevo hace diferir ambos. Ya pasa con la 0.12: `SC2337` marca 53 `printf … | grep -q` y `cmd | grep -q` en 13 archivos de `tests/smoke/` (con `pipefail`, el `SIGPIPE` del lado izquierdo puede hacer fallar la aserción). Cambiarlos por `grep -q … <<<"$var"` y `grep -q … < <(cmd)`, que valen en Bash 3.2 y en la 0.9.
 - Test de `list --remote` con el fetch fallando: fuerza el fallo con un archivo `.lock`, que solo bloquea con el backend de refs `files`. Cuando `reftable` sea el predeterminado de git, condicionarlo con `git rev-parse --show-ref-format` o buscar otra forma de hacer fallar el fetch.
 
 ## Transversal

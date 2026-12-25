@@ -20,7 +20,7 @@ err="$(cd "$TMP/repo" && "$WT" close develop --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$err]"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/develop || fail "$name: se borró la rama develop"
-printf '%s\n' "$err" | grep -qxF "th-wt: branch develop kept: it is a long-lived branch (keep develop)" || fail "$name: falta el aviso exacto: [$err]"
+grep -qxF "th-wt: branch develop kept: it is a long-lived branch (keep develop)" <<<"$err" || fail "$name: falta el aviso exacto: [$err]"
 pass "$name"
 
 name="close sin --yes de una rama keep: el plan dice branch kept y --json trae delete: {worktree: true, branch: false}"
@@ -28,7 +28,7 @@ printf 'keep develop\n' > "$CONF"
 (cd "$TMP/repo" && "$WT" checkout develop >/dev/null 2>&1) || fail "$name: th-wt checkout develop falló"
 dest="$HOME/.worktrees/acme/demo/develop"
 err="$(cd "$TMP/repo" && "$WT" close develop 2>&1)" || fail "$name: th-wt close falló: [$err]"
-printf '%s\n' "$err" | grep -qF "  delete:    worktree only (branch kept: it is a long-lived branch (keep develop))" || fail "$name: plan inesperado: [$err]"
+grep -qF "  delete:    worktree only (branch kept: it is a long-lived branch (keep develop))" <<<"$err" || fail "$name: plan inesperado: [$err]"
 out="$(cd "$TMP/repo" && "$WT" close develop --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
 [ "$(printf '%s' "$out" | jq -c .delete)" = '{"worktree":true,"branch":false}' ] || fail "$name: delete=[$out]"
 [ -d "$dest" ] || fail "$name: se borró el directorio en el dry-run"
@@ -44,7 +44,7 @@ err="$(cd "$TMP/repo" && "$WT" close release/1.0 --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: (release/1.0) exit=$rc, esperado 0: [$err]"
 [ ! -e "$dest" ] || fail "$name: (release/1.0) sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/release/1.0 || fail "$name: se borró release/1.0"
-printf '%s\n' "$err" | grep -qxF "th-wt: branch release/1.0 kept: it is a long-lived branch (keep release/*)" || fail "$name: (release/1.0) aviso inesperado: [$err]"
+grep -qxF "th-wt: branch release/1.0 kept: it is a long-lived branch (keep release/*)" <<<"$err" || fail "$name: (release/1.0) aviso inesperado: [$err]"
 git -C "$TMP/repo" branch -q -D release/1.0
 
 (cd "$TMP/repo" && "$WT" new release/1.0/fix >/dev/null 2>&1) || fail "$name: new release/1.0/fix falló"
@@ -54,7 +54,7 @@ err="$(cd "$TMP/repo" && "$WT" close release/1.0/fix --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: (release/1.0/fix) exit=$rc, esperado 0: [$err]"
 [ ! -e "$dest" ] || fail "$name: (release/1.0/fix) sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/release/1.0/fix || fail "$name: se borró release/1.0/fix"
-printf '%s\n' "$err" | grep -qxF "th-wt: branch release/1.0/fix kept: it is a long-lived branch (keep release/*)" || fail "$name: (release/1.0/fix) aviso inesperado: [$err]"
+grep -qxF "th-wt: branch release/1.0/fix kept: it is a long-lived branch (keep release/*)" <<<"$err" || fail "$name: (release/1.0/fix) aviso inesperado: [$err]"
 
 (cd "$TMP/repo" && "$WT" new feature/a >/dev/null 2>&1) || fail "$name: new feature/a falló"
 dest="$HOME/.worktrees/acme/demo/feature-a"

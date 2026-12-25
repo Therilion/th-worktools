@@ -38,7 +38,7 @@ git -C "$TMP/repo" branch feature/cfg-co
 dest="$HOME/wt/acme/demo/feature-cfg-co"
 [ -d "$dest" ] || fail "$name: no existe $dest"
 out="$(cd "$TMP/repo" && "$WT" list 2>&1)" || fail "$name: th-wt list falló: [$out]"
-printf '%s\n' "$out" | grep -F "feature/cfg-co" | grep -qF "$dest" || fail "$name: list no lo encuentra: [$out]"
+grep -qF "$dest" < <(grep -F "feature/cfg-co" <<<"$out") || fail "$name: list no lo encuentra: [$out]"
 (cd "$TMP/repo" && "$WT" close feature/cfg-co --yes >/dev/null 2>&1) || fail "$name: th-wt close --yes falló"
 [ ! -e "$dest" ] || fail "$name: close no borró el worktree"
 clean_cfg

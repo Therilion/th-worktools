@@ -42,7 +42,7 @@ git -C "$TMP/repo" push -q origin main
 rm -f "$TMP/gh.calls"
 out="$(cd "$TMP/repo" && "$WT" close feature/squash --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
 for pat in "pr: +#12 MERGED \(base main\)" "unpushed: +1 commits \(all in the PR\)" "delete: +worktree and branch"; do
-  printf '%s\n' "$out" | grep -qE "$pat" || fail "$name: falta [$pat]: [$out]"
+  grep -qE "$pat" <<<"$out" || fail "$name: falta [$pat]: [$out]"
 done
 grep -qF -- "--head feature/squash" "$TMP/gh.calls" || fail "$name: gh no recibió --head: [$(cat "$TMP/gh.calls")]"
 still_there feature/squash || fail "$name: el dry-run borró algo"
@@ -57,8 +57,8 @@ name="close --remote de un PR mergeado en una base que no es la por defecto cier
 new_branch feature/other-base
 pr_json feature/other-base 30 MERGED release/1.0 "$head"
 out="$(cd "$TMP/repo" && "$WT" close feature/other-base --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
-printf '%s\n' "$out" | grep -qE "pr: +#30 MERGED \(base release/1.0, not the default branch\)" || fail "$name: falta la base: [$out]"
-printf '%s\n' "$out" | grep -qE "delete: +worktree and branch" || fail "$name: no borra ambos: [$out]"
+grep -qE "pr: +#30 MERGED \(base release/1.0, not the default branch\)" <<<"$out" || fail "$name: falta la base: [$out]"
+grep -qE "delete: +worktree and branch" <<<"$out" || fail "$name: no borra ambos: [$out]"
 (cd "$TMP/repo" && "$WT" close feature/other-base --remote --yes >/dev/null 2>&1) || fail "$name: --yes falló"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 branch_exists feature/other-base && fail "$name: sigue la rama"
@@ -79,17 +79,17 @@ for b in after-pr open-pr closed-pr; do
   rc=0
   out="$(cd "$TMP/repo" && "$WT" close "feature/$b" --remote --yes 2>&1)" || rc=$?
   [ "$rc" = 4 ] || fail "$name: $b: exit=$rc, esperado 4: [$out]"
-  printf '%s\n' "$out" | grep -qF "unpushed commit(s)" || fail "$name: $b: el plan no dice por qué: [$out]"
+  grep -qF "unpushed commit(s)" <<<"$out" || fail "$name: $b: el plan no dice por qué: [$out]"
   still_there "feature/$b" || fail "$name: $b: se borró algo"
 done
 out="$(cd "$TMP/repo" && "$WT" close feature/closed-pr --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
-printf '%s\n' "$out" | grep -qE "pr: +#16 CLOSED" || fail "$name: no muestra el PR: [$out]"
+grep -qE "pr: +#16 CLOSED" <<<"$out" || fail "$name: no muestra el PR: [$out]"
 pr_json feature/after-pr 15 MERGED main "$(git -C "$HOME/.worktrees/acme/demo/feature-after-pr" rev-parse HEAD~1)"
 out="$(cd "$TMP/repo" && "$WT" close feature/after-pr --remote 2>&1)" || fail "$name: dry-run falló"
-printf '%s\n' "$out" | grep -qF "local commits after it" || fail "$name: after-pr: no dice que hay commits posteriores: [$out]"
+grep -qF "local commits after it" <<<"$out" || fail "$name: after-pr: no dice que hay commits posteriores: [$out]"
 git -C "$HOME/.worktrees/acme/demo/feature-after-pr" push -q origin HEAD:refs/heads/feature/after-pr
 out="$(cd "$TMP/repo" && "$WT" close feature/after-pr --remote 2>&1)" || fail "$name: after-pr pusheada: dry-run falló"
-printf '%s\n' "$out" | grep -qF "branch kept: not contained in origin/main and it has local commits after its merged PR #15" || fail "$name: after-pr: el motivo no cita el PR mergeado: [$out]"
+grep -qF "branch kept: not contained in origin/main and it has local commits after its merged PR #15" <<<"$out" || fail "$name: after-pr: el motivo no cita el PR mergeado: [$out]"
 pass "$name"
 
 name="close --remote con cambios sin commitear en un PR mergeado bloquea sin --force"
@@ -99,7 +99,7 @@ echo x > "$dest/nuevo.txt"
 rc=0
 out="$(cd "$TMP/repo" && "$WT" close feature/dirty --remote --yes 2>&1)" || rc=$?
 [ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$out]"
-printf '%s\n' "$out" | grep -qF "uncommitted changes" || fail "$name: no dice por qué: [$out]"
+grep -qF "uncommitted changes" <<<"$out" || fail "$name: no dice por qué: [$out]"
 still_there feature/dirty || fail "$name: se borró algo"
 pass "$name"
 
@@ -108,8 +108,8 @@ new_branch feature/no-pr
 git -C "$dest" push -q origin feature/no-pr
 echo '[]' > "$TMP/gh.json"
 out="$(cd "$TMP/repo" && "$WT" close feature/no-pr --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
-printf '%s\n' "$out" | grep -qE "pr: +none" || fail "$name: no dice que no hay PR: [$out]"
-printf '%s\n' "$out" | grep -qF "branch kept: not contained in origin/main and it has no PR" || fail "$name: no dice por qué se conserva: [$out]"
+grep -qE "pr: +none" <<<"$out" || fail "$name: no dice que no hay PR: [$out]"
+grep -qF "branch kept: not contained in origin/main and it has no PR" <<<"$out" || fail "$name: no dice por qué se conserva: [$out]"
 (cd "$TMP/repo" && "$WT" close feature/no-pr --remote --yes >/dev/null 2>&1) || fail "$name: --yes falló"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 branch_exists feature/no-pr || fail "$name: se borró la rama"
@@ -153,8 +153,8 @@ new_branch feature/contained
 git -C "$dest" push -q origin HEAD:main
 pr_json feature/contained 60 MERGED main "$head"
 out="$(cd "$TMP/repo" && "$WT" close feature/contained --remote 2>&1)" || fail "$name: dry-run falló: [$out]"
-printf '%s\n' "$out" | grep -qE "pr: +not checked \(already contained in main\)" || fail "$name: [$out]"
-printf '%s\n' "$out" | grep -qE "delete: +worktree and branch" || fail "$name: no borra ambos: [$out]"
+grep -qE "pr: +not checked \(already contained in main\)" <<<"$out" || fail "$name: [$out]"
+grep -qE "delete: +worktree and branch" <<<"$out" || fail "$name: no borra ambos: [$out]"
 pass "$name"
 
 name="close --remote con PR mergeado conserva la rama si está abierta en otro worktree"

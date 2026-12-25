@@ -113,11 +113,11 @@ mkdir -p "$HOME/.claude"
 echo mine >"$HOME/.claude/skills"
 run_install "$BOTH" --link-here
 [ "$rc" = 4 ] || fail "$name: dry-run exit=$rc, esperado 4: [$out]"
-printf '%s\n' "$out" | grep -qF "skip   $HOME/.claude/skills/th-worktree (parent is not a directory)" || fail "$name: falta el skip en el dry-run: [$out]"
+grep -qF "skip   $HOME/.claude/skills/th-worktree (parent is not a directory)" <<<"$out" || fail "$name: falta el skip en el dry-run: [$out]"
 run_install "$BOTH" --link-here --yes
 [ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$out]"
 [ "$(cat "$HOME/.claude/skills")" = "mine" ] || fail "$name: se tocó el archivo"
-printf '%s\n' "$out" | grep -qF "skip   $HOME/.claude/skills/th-worktree (parent is not a directory)" || fail "$name: falta el skip: [$out]"
+grep -qF "skip   $HOME/.claude/skills/th-worktree (parent is not a directory)" <<<"$out" || fail "$name: falta el skip: [$out]"
 [ -L "$HOME/.gemini/config/skills/th-worktree" ] || fail "$name: falta el skill de agy"
 [ -L "$HOME/.local/bin/th-wt" ] || fail "$name: falta th-wt"
 [ "$(readlink "$HOME/.local/share/th-worktools")" = "$ROOT" ] || fail "$name: no se creó la ruta fija"

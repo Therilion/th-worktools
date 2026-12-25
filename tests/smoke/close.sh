@@ -12,9 +12,9 @@ name="close sin --yes muestra ruta, rama, mergeada, cambios, commits sin push y 
 dest="$HOME/.worktrees/acme/demo/feature-x"
 out="$(cd "$TMP/repo" && "$WT" close feature/x 2>&1)" || fail "$name: th-wt close falló: [$out]"
 for pat in "branch: +feature/x" "merged: +true" "dirty: +false" "unpushed: +0 commits" "delete: +worktree and branch"; do
-  printf '%s\n' "$out" | grep -qE "$pat" || fail "$name: falta [$pat]: [$out]"
+  grep -qE "$pat" <<<"$out" || fail "$name: falta [$pat]: [$out]"
 done
-printf '%s\n' "$out" | grep -qF "$dest" || fail "$name: falta la ruta: [$out]"
+grep -qF "$dest" <<<"$out" || fail "$name: falta la ruta: [$out]"
 [ -d "$dest" ] || fail "$name: se borró el directorio en el dry-run"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/x || fail "$name: se borró la rama en el dry-run"
 pass "$name"
@@ -71,7 +71,7 @@ out="$(cd "$TMP/repo" && "$WT" close feature/z --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/z || fail "$name: se borró la rama no mergeada"
-printf '%s\n' "$out" | grep -qE '^th-wt: .*feature/z.*kept' || fail "$name: no hay aviso de rama conservada: [$out]"
+grep -qE '^th-wt: .*feature/z.*kept' <<<"$out" || fail "$name: no hay aviso de rama conservada: [$out]"
 pass "$name"
 
 name="close --yes borra una rama contenida en origin/main aunque main local esté atrasada"
@@ -127,7 +127,7 @@ out="$(cd "$TMP/repo" && "$WT" close feature/f --yes --force 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 [ "$(git -C "$TMP/repo" rev-parse refs/heads/feature/f)" = "$oid" ] || fail "$name: la rama cambió o no existe"
-printf '%s\n' "$out" | grep -qE '^th-wt: .*feature/f.*kept' || fail "$name: no hay aviso de rama conservada: [$out]"
+grep -qE '^th-wt: .*feature/f.*kept' <<<"$out" || fail "$name: no hay aviso de rama conservada: [$out]"
 pass "$name"
 
 name="close --yes desde dentro del worktree a cerrar → exit 4"
@@ -182,8 +182,8 @@ rm -rf "$dest"
 out="$(cd "$TMP/repo" && "$WT" close feature/m --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
 [ "$(printf '%s' "$out" | jq -c '[.missing, .dirty, .merged]')" = "[true,null,true]" ] || fail "$name: plan=[$out]"
 out="$(cd "$TMP/repo" && "$WT" close feature/m 2>&1)" || fail "$name: th-wt close falló: [$out]"
-printf '%s\n' "$out" | grep -qi 'missing' || fail "$name: el plan no dice que falta el directorio: [$out]"
-printf '%s\n' "$out" | grep -qE 'dirty: +unknown' || fail "$name: dirty no sale unknown: [$out]"
+grep -qi 'missing' <<<"$out" || fail "$name: el plan no dice que falta el directorio: [$out]"
+grep -qE 'dirty: +unknown' <<<"$out" || fail "$name: dirty no sale unknown: [$out]"
 rc=0
 out="$(cd "$TMP/repo" && "$WT" close feature/m --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
@@ -199,14 +199,14 @@ git -C "$TMP/repo" remote set-head origin -d >/dev/null
 out="$(cd "$TMP/repo" && "$WT" close feature/u --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
 [ "$(printf '%s' "$out" | jq -c '[.merged, .delete.branch]')" = "[null,false]" ] || fail "$name: plan=[$out]"
 out="$(cd "$TMP/repo" && "$WT" close feature/u 2>&1)" || fail "$name: th-wt close falló: [$out]"
-printf '%s\n' "$out" | grep -qE 'merged: +unknown' || fail "$name: merged no sale unknown: [$out]"
+grep -qE 'merged: +unknown' <<<"$out" || fail "$name: merged no sale unknown: [$out]"
 rc=0
 out="$(cd "$TMP/repo" && "$WT" close feature/u --yes 2>&1)" || rc=$?
 git -C "$TMP/repo" remote set-head origin main >/dev/null
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/u || fail "$name: se borró la rama con merged desconocido"
-printf '%s\n' "$out" | grep -qF 'git remote set-head origin -a' || fail "$name: falta la sugerencia: [$out]"
+grep -qF 'git remote set-head origin -a' <<<"$out" || fail "$name: falta la sugerencia: [$out]"
 pass "$name"
 
 name="close --yes de un worktree bloqueado → exit 4 con mensaje"
@@ -217,7 +217,7 @@ rc=0
 out="$(cd "$TMP/repo" && "$WT" close feature/l --yes 2>&1)" || rc=$?
 git -C "$TMP/repo" worktree unlock "$dest"
 [ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$out]"
-printf '%s\n' "$out" | grep -q '^th-wt: ' || fail "$name: falta el mensaje th-wt: [$out]"
+grep -q '^th-wt: ' <<<"$out" || fail "$name: falta el mensaje th-wt: [$out]"
 [ -d "$dest" ] || fail "$name: se borró el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/l || fail "$name: se borró la rama"
 pass "$name"
@@ -249,7 +249,7 @@ out="$(cd "$TMP/repo" && "$WT" close feature/i --json 2>&1)" || fail "$name: th-
 [ "$(printf '%s' "$out" | jq -c '[.ignored, .delete.worktree]')" = '[[".env","build/"],true]' ] || fail "$name: plan=[$out]"
 case "$out" in *no-imprimir*) fail "$name: se imprimió el contenido de .env (json)" ;; esac
 out="$(cd "$TMP/repo" && "$WT" close feature/i 2>&1)" || fail "$name: th-wt close falló: [$out]"
-printf '%s\n' "$out" | grep -qE 'ignored: +\.env, build/' || fail "$name: el plan no lista los ignorados: [$out]"
+grep -qE 'ignored: +\.env, build/' <<<"$out" || fail "$name: el plan no lista los ignorados: [$out]"
 case "$out" in *no-imprimir*) fail "$name: se imprimió el contenido de .env (texto)" ;; esac
 [ -d "$dest" ] || fail "$name: se borró el directorio en el dry-run"
 pass "$name"
@@ -288,7 +288,7 @@ out="$(cd "$TMP/repo" && REAL_GIT="$REAL_GIT" FAKE_DEST="$dest" FAKE_MARK="$TMP/
 [ ! -e "$dest" ] || fail "$name: (b) sigue el directorio"
 [ "$(git -C "$TMP/repo" log -1 --format=%s refs/heads/feature/rb 2>/dev/null)" = carrera ] || fail "$name: (b) la rama no apunta al commit inyectado: [$out]"
 [ "$(git -C "$TMP/repo" rev-parse refs/heads/feature/rb^)" = "$base" ] || fail "$name: (b) la rama no es base + commit inyectado"
-printf '%s\n' "$out" | grep -qE '^th-wt: .*feature/rb.*kept.*moved' || fail "$name: (b) falta el aviso de rama movida: [$out]"
+grep -qE '^th-wt: .*feature/rb.*kept.*moved' <<<"$out" || fail "$name: (b) falta el aviso de rama movida: [$out]"
 line="$(printf '%s\n' "$out" | grep -E '^ +delete:' || true)"
 case "$line" in *moved*) ;; *) fail "$name: (b) la línea delete: no dice moved: [$line]" ;; esac
 case "$line" in *"not merged"*) fail "$name: (b) la línea delete: dice not merged: [$line]" ;; esac
@@ -328,7 +328,7 @@ echo x > "$dest/producción.env"
 out="$(cd "$TMP/repo" && "$WT" close feature/tl --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
 [ "$(printf '%s' "$out" | jq -c '.ignored')" = '["producción.env"]' ] || fail "$name: ignored=[$(printf '%s' "$out" | jq -c '.ignored')]"
 out="$(cd "$TMP/repo" && "$WT" close feature/tl 2>&1)" || fail "$name: th-wt close falló: [$out]"
-printf '%s\n' "$out" | grep -qE 'ignored: +producción\.env' || fail "$name: el texto no muestra el nombre: [$out]"
+grep -qE 'ignored: +producción\.env' <<<"$out" || fail "$name: el texto no muestra el nombre: [$out]"
 pass "$name"
 
 name="close con el estado de git ilegible muestra ignored desconocido"
@@ -338,7 +338,7 @@ echo "gitdir: /nonexistent" > "$dest/.git"
 out="$(cd "$TMP/repo" && GIT_CEILING_DIRECTORIES="$TMP" "$WT" close feature/ig --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
 [ "$(printf '%s' "$out" | jq -c '.ignored')" = null ] || fail "$name: ignored=[$(printf '%s' "$out" | jq -c '.ignored')], esperado null"
 out="$(cd "$TMP/repo" && GIT_CEILING_DIRECTORIES="$TMP" "$WT" close feature/ig 2>&1)" || fail "$name: th-wt close falló: [$out]"
-printf '%s\n' "$out" | grep -qE 'ignored: +unknown' || fail "$name: el plan no dice ignored unknown: [$out]"
+grep -qE 'ignored: +unknown' <<<"$out" || fail "$name: el plan no dice ignored unknown: [$out]"
 (cd "$TMP/repo" && "$WT" new feature/igm) || fail "$name: th-wt new falló"
 rm -rf "$HOME/.worktrees/acme/demo/feature-igm"
 out="$(cd "$TMP/repo" && "$WT" close feature/igm --json 2>/dev/null)" || fail "$name: th-wt close --json falló"
@@ -369,7 +369,7 @@ out="$(cd "$TMP/repo" && "$WT" close feature/sh --yes 2>&1)" || rc=$?
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ ! -e "$dest" ] || fail "$name: sigue el directorio"
 git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/sh || fail "$name: se borró la rama en uso"
-printf '%s\n' "$out" | grep -qE '^th-wt: .*feature/sh.*checked out in another worktree' || fail "$name: falta el aviso: [$out]"
+grep -qE '^th-wt: .*feature/sh.*checked out in another worktree' <<<"$out" || fail "$name: falta el aviso: [$out]"
 [ -d "$TMP/dup" ] || fail "$name: se tocó el otro worktree"
 git -C "$TMP/repo" worktree remove --force "$TMP/dup"
 pass "$name"

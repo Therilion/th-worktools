@@ -16,14 +16,14 @@ name="close <ruta> de un worktree en bisect muestra el plan sin rama, no borra n
 (cd "$TMP/repo" && "$WT" new feature/bx) || fail "$name: th-wt new falló"
 dest="$HOME/.worktrees/acme/demo/feature-bx"
 git -C "$dest" bisect start HEAD HEAD~2 >/dev/null 2>&1
-git -C "$dest" worktree list --porcelain | grep -q '^detached$' || fail "$name: el setup no dejó HEAD desacoplado"
+{ wts="$(git -C "$dest" worktree list --porcelain)" && grep -q '^detached$' <<<"$wts"; } || fail "$name: el setup no dejó HEAD desacoplado"
 branch_oid="$(git -C "$TMP/repo" rev-parse refs/heads/feature/bx)"
 rel="../home/.worktrees/acme/demo/feature-bx/"
 out="$(cd "$TMP/repo" && "$WT" close "$rel" 2>&1)" || fail "$name: th-wt close falló: [$out]"
 for pat in "branch: +\(detached\)" "unpushed: +0 commits only in this HEAD" "delete: +worktree only \(detached HEAD, no branch\)"; do
-  printf '%s\n' "$out" | grep -qE "$pat" || fail "$name: falta [$pat]: [$out]"
+  grep -qE "$pat" <<<"$out" || fail "$name: falta [$pat]: [$out]"
 done
-printf '%s\n' "$out" | grep -qF "$dest" || fail "$name: falta la ruta: [$out]"
+grep -qF "$dest" <<<"$out" || fail "$name: falta la ruta: [$out]"
 [ -d "$dest" ] || fail "$name: se borró el directorio en el dry-run"
 [ "$(git -C "$TMP/repo" rev-parse refs/heads/feature/bx)" = "$branch_oid" ] || fail "$name: cambió la rama en el dry-run"
 pass "$name"
@@ -42,7 +42,7 @@ out="$(cd "$TMP/repo" && "$WT" close "$dest" --yes 2>&1)" || rc=$?
 wts="$(git -C "$TMP/repo" worktree list --porcelain)"
 case "$wts" in *"$dest"*) fail "$name: git worktree list aún muestra el worktree" ;; esac
 [ "$(git -C "$TMP/repo" rev-parse refs/heads/feature/bx)" = "$branch_oid" ] || fail "$name: la rama cambió o no existe"
-if printf '%s\n' "$out" | grep -qE '^th-wt: branch .* kept'; then
+if grep -qE '^th-wt: branch .* kept' <<<"$out"; then
   fail "$name: imprimió aviso de rama conservada: [$out]"
 fi
 pass "$name"
@@ -59,7 +59,7 @@ git -C "$TMP/repo" add m.txt
 git -C "$TMP/repo" commit -q -m "m1"
 git -C "$TMP/repo" push -q origin main
 GIT_SEQUENCE_EDITOR='sed -i.bak s/^pick/edit/' git -C "$dest" rebase -i origin/main >/dev/null 2>&1
-git -C "$dest" worktree list --porcelain | grep -q '^detached$' || fail "$name: el setup no dejó HEAD desacoplado"
+{ wts="$(git -C "$dest" worktree list --porcelain)" && grep -q '^detached$' <<<"$wts"; } || fail "$name: el setup no dejó HEAD desacoplado"
 [ "$(git -C "$dest" rev-list --count HEAD --not --branches --remotes=origin)" -ge 1 ] || fail "$name: el setup no dejó commits solo en HEAD"
 rc=0
 out="$(cd "$TMP/repo" && "$WT" close "$dest" --yes 2>&1)" || rc=$?

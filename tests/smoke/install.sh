@@ -55,7 +55,7 @@ name="repetir la instalación deja todo ok y no cambia ningún enlace"
 l1="$(find "$HOME" -mindepth 1 -type l -exec sh -c 'for f; do echo "$f -> $(readlink "$f")"; done' _ {} + | sort)"
 run_install "$BOTH" --link-here --yes
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
-printf '%s\n' "$out" | grep -qE '^(create|fix|skip) ' && fail "$name: hubo cambios en la repetición: [$out]"
+grep -qE '^(create|fix|skip) ' <<<"$out" && fail "$name: hubo cambios en la repetición: [$out]"
 case "$out" in *"ok     $HOME/.claude/skills/th-worktree"*) ;; *) fail "$name: falta la línea ok: [$out]" ;; esac
 l2="$(find "$HOME" -mindepth 1 -type l -exec sh -c 'for f; do echo "$f -> $(readlink "$f")"; done' _ {} + | sort)"
 [ "$l1" = "$l2" ] || fail "$name: cambiaron los enlaces"
@@ -65,7 +65,7 @@ name="reinstalar sin --link-here deja todo ok y no cambia ningún enlace"
 l1="$(find "$HOME" -mindepth 1 -type l -exec sh -c 'for f; do echo "$f -> $(readlink "$f")"; done' _ {} + | sort)"
 run_install "$BOTH" --yes
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
-printf '%s\n' "$out" | grep -qE '^(create|fix|skip) ' && fail "$name: hubo cambios en la repetición: [$out]"
+grep -qE '^(create|fix|skip) ' <<<"$out" && fail "$name: hubo cambios en la repetición: [$out]"
 case "$out" in *"ok     $HOME/.claude/skills/th-worktree"*) ;; *) fail "$name: falta la línea ok: [$out]" ;; esac
 l2="$(find "$HOME" -mindepth 1 -type l -exec sh -c 'for f; do echo "$f -> $(readlink "$f")"; done' _ {} + | sort)"
 [ "$l1" = "$l2" ] || fail "$name: cambiaron los enlaces"
@@ -138,7 +138,7 @@ mkdir -p "$HOME/.claude/skills"
 ln -s "$HOME/.local/share/th-worktools/skills/th-worktree/" "$HOME/.claude/skills/th-worktree"
 run_install "$BOTH" --link-here
 [ "$rc" = 0 ] || fail "$name: dry-run exit=$rc, esperado 0: [$out]"
-printf '%s\n' "$out" | grep -qF "fix    $HOME/.claude/skills/th-worktree -> $HOME/.local/share/th-worktools/skills/th-worktree" || fail "$name: falta la línea fix en el dry-run: [$out]"
+grep -qF "fix    $HOME/.claude/skills/th-worktree -> $HOME/.local/share/th-worktools/skills/th-worktree" <<<"$out" || fail "$name: falta la línea fix en el dry-run: [$out]"
 run_install "$BOTH" --link-here --yes
 [ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$out]"
 [ "$(readlink "$HOME/.claude/skills/th-worktree")" = "$HOME/.local/share/th-worktools/skills/th-worktree" ] || fail "$name: no se reapuntó"
