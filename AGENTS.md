@@ -19,7 +19,7 @@ Public kit of skills (`SKILL.md` standard) and scripts for Claude Code and Antig
 - Network access is opt-in: subcommands stay offline unless a flag like `--remote` asks for it. The commands that always use the network (e.g. `th-wt new`/`pr`, dependency installs, `th-review` reading the PR with `gh`) are listed in `docs/<skill>.md`; keep that list in sync. The only refs written outside the kit are the `refs/remotes/origin/<branch>` that fetches update; never touch `origin/HEAD`.
 - Never print the contents of `.env*` files or sensitive config; only file names. Config is parsed line by line, never with `source`.
 - Bash 3.2 trap: never put `case … esac` inside `$( … )` (3.2 mis-parses the `)` of the patterns); move it to a function.
-- Script paths in `SKILL.md`: always the fixed form `"$HOME/.local/share/th-worktools/skills/<skill>/scripts/…"`, never bare relative paths and never `${…}` (Claude Code always asks permission for commands with braces). `tests/lint-skills.sh` enforces it.
+- Script paths in `SKILL.md` and `references/*.md`: always the fixed form `"$HOME/.local/share/th-worktools/skills/<skill>/scripts/…"`, never bare relative paths and never `${…}` (Claude Code always asks permission for commands with braces). `tests/lint-skills.sh` enforces it.
 - Language: script messages (stderr, `--help`) and commit messages in English; `SKILL.md`, README, docs and test names in Spanish.
 - Skills don't share files with each other.
 - Scope: only what the current version's DoD requires. New ideas go to `docs/ideas.md`, not to the code.
