@@ -28,6 +28,7 @@ new_worktree() {
   resolve_repo
   worktree_dest "$branch"
   read_repo_conf
+  ! git show-ref --verify --quiet "refs/heads/$branch" || die 4 "branch already exists: $branch"
 
   ls_out="$(git ls-remote --symref origin HEAD "refs/heads/$branch")" || die 4 "cannot read origin (unreachable or no access)"
   while IFS=$' \t' read -r f1 f2 f3; do
@@ -37,9 +38,7 @@ new_worktree() {
       remote_exists=1
     fi
   done <<<"$ls_out"
-  if git show-ref --verify --quiet "refs/heads/$branch" || [ -n "$remote_exists" ]; then
-    die 4 "branch already exists: $branch"
-  fi
+  [ -z "$remote_exists" ] || die 4 "branch already exists: $branch"
 
   if [ -z "$base" ]; then
     base="$default"
@@ -47,6 +46,8 @@ new_worktree() {
   fi
   echo "th-wt: fetching origin/$base" >&2
   fetch_origin_branch "$base" || die 4 "base branch not found on origin (or fetch failed): $base"
+  # Re-checked after network calls: a concurrent creation at the same commit would otherwise be deleted by add_branch_worktree's rollback.
+  ! git show-ref --verify --quiet "refs/heads/$branch" || die 4 "branch already exists: $branch"
   add_branch_worktree "$branch" "$dest" "refs/remotes/origin/$base"
   apply_repo_conf "$dest" "$branch"
   install_deps "$dest"

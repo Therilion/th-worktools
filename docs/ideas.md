@@ -19,9 +19,6 @@ Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 - `th-wt close`: el plan no ve worktrees con submódulos; promete borrar y `--yes` sale con 4.
 - `th-wt close` de una rama huérfana sin commits (`worktree add --orphan`): sale con 4 «no worktree» aunque `list` la muestra.
 - `th-wt close`/`checkout`: tratar como en uso las ramas que un `git rebase --update-refs` a medias va a mover (`rebase-merge/update-refs`); hoy solo se miran `head-name` y `BISECT_START`.
-- `th-wt close --yes` desde dentro del worktree: compara `pwd -P` con la ruta como texto; en APFS, con el shell dentro del worktree con otras mayúsculas (`/users/…`), no lo detecta, borra el directorio actual y sale con `0` diciendo que la rama «moved while closing». Usar `is_same_or_ancestor` (`-ef`), que ya está en `lib.sh`.
-- `th-wt new`/`checkout`/`pr` con un symlink roto en la ruta destino: `[ ! -e ]` lo da por libre, así que consulta `origin` y luego `git worktree add` falla con `1`, en vez de salir offline con `4` (`destination already exists`). Comprobar también `-L`, como `install.sh` y `link.sh`.
-- `th-wt new` consulta `origin` (`ls-remote`) antes de mirar si la rama ya existe en local: sin red, `th-wt new main` sale con «cannot read origin» en vez de «branch already exists». Comprobar `refs/heads/<rama>` primero, como `pr.sh`.
 
 ### `list --remote` y red
 

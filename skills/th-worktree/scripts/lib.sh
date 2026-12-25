@@ -257,7 +257,7 @@ worktree_dest() {
   # pr-reviews/ holds the PR worktrees; the check is on the normalized name so pr/reviews is reserved too
   [ "$name" != pr-reviews ] || die 2 "reserved branch name: $1 (pr-reviews is where PR worktrees live)"
   dest="$(worktrees_root)$name"
-  [ ! -e "$dest" ] || die 4 "destination already exists: $dest"
+  { [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || die 4 "destination already exists: $dest"
 }
 
 # Creates worktree $2 on a new branch $1 starting at commit-ish $3, with no upstream.

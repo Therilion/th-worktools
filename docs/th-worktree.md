@@ -151,8 +151,8 @@ th-wt new fix/token --base release/1.2 --json
 **Errores relevantes:**
 
 - Falta `<branch>`, una opción aparece antes de `<branch>`, `--base` no recibe valor, hay opciones o argumentos desconocidos, `<branch>` es `HEAD`, o `<branch>` / `--base` no son nombres de rama válidos (`git check-ref-format`) → código `2` (sin tocar la red).
-- El directorio destino ya existe en disco → código `4` (`destination already exists: <ruta>`).
-- La rama ya existe en local o en `origin` → código `4` (`branch already exists: <branch>`).
+- La ruta destino ya existe en disco, aunque sea un symlink roto → código `4` (`destination already exists: <ruta>`, se comprueba antes de usar la red).
+- La rama ya existe en local (se comprueba antes de usar la red) o en `origin` → código `4` (`branch already exists: <branch>`).
 - `origin` es inaccesible → código `4` (`cannot read origin (unreachable or no access)`).
 - `origin` no tiene `HEAD` simbólico y no se indicó `--base` → código `4` (`cannot determine origin's default branch (pass --base)`).
 - La rama `--base` no existe en `origin` o falla el `git fetch` → código `4` (`base branch not found on origin (or fetch failed): <base>`).
@@ -193,7 +193,7 @@ th-wt checkout feature/remote-work --remote --json
 **Errores relevantes:**
 
 - Falta `<branch>`, una opción va antes de `<branch>`, hay opciones o argumentos desconocidos, o `<branch>` es `HEAD` / inválido → código `2`.
-- El directorio destino ya existe → código `4` (`destination already exists: <ruta>`, se comprueba antes de usar la red).
+- La ruta destino ya existe, aunque sea un symlink roto → código `4` (`destination already exists: <ruta>`, se comprueba antes de usar la red).
 - La rama ya está abierta en el checkout principal o en otro worktree → código `4` (`branch <branch> is already checked out in <ruta>`).
 - La rama está en rebase o en bisect en el checkout principal o en otro worktree (git lo lista con `HEAD` desacoplado) → código `4` (`branch <branch> is being rebased in <ruta>` / `is being bisected in <ruta>`).
 - Sin `--remote`, la rama no existe ni en `refs/heads/<branch>` ni en `refs/remotes/origin/<branch>` → código `4` (`branch not found: <branch> (try --remote)`).
@@ -377,7 +377,7 @@ th-wt close ~/.worktrees/acme/demo/feature-wip
 - La rama no existe, es huérfana sin commits o su worktree no está bajo `~/.worktrees/<owner>/<repo>/` (también si esa rama está en `HEAD` desacoplado en otro worktree, donde hay que cerrarlo por ruta) → código `4` (`no worktree for branch <branch> under <root>`). Con `--remote`, este caso y el siguiente se comprueban antes de usar la red o `gh`.
 - La ruta no corresponde a ningún worktree de git o está fuera de `~/.worktrees/<owner>/<repo>/` (tenga o no rama) → código `4` (`no worktree at <ruta resuelta> under <root>`).
 - Con `--remote`: errores de acceso a `origin` o a `gh` (mismas causas que `list --remote`) → código `4` (sin borrar nada).
-- Con `--yes` ejecutado desde dentro del directorio del worktree a cerrar (o un subdirectorio suyo) → código `4` (`cannot close <path> from inside it: run close from another directory`).
+- Con `--yes` ejecutado desde dentro del directorio del worktree a cerrar (o un subdirectorio suyo), también si la ruta del shell está escrita con otras mayúsculas en un sistema de archivos que no las distingue → código `4` (`cannot close <path> from inside it: run close from another directory`).
 - Con `--yes` cuando el worktree está bloqueado con `git worktree lock` (`locked: true`, incluso con `--force`) → código `4` (`... worktree is locked ... (unlock it first: git worktree unlock <path>)`).
 - Con `--yes` y sin `--force` cuando el cierre está bloqueado por otro motivo (`dirty: true`, `unpushed > 0` no cubiertos, commits solo en el `HEAD` desacoplado, o `git status` ilegible) → código `4` (`<motivo> (use --force to close anyway)`).
 - Con `--yes` cuando `git worktree remove` falla (por ejemplo, un worktree con submódulos) → código `4` (`git could not remove <path> (see git's message above)`).
@@ -444,7 +444,7 @@ El acceso a la red es explícito:
 
 | Subcomando | ¿Cuándo usa la red? | Operaciones de red | ¿Requiere `gh`? |
 |---|---|---|---|
-| `new` | **Siempre** | `git ls-remote --symref origin HEAD`, `git ls-remote --heads origin refs/heads/<branch>` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | No |
+| `new` | **Siempre** (tras superar las comprobaciones locales) | `git ls-remote --symref origin HEAD`, `git ls-remote --heads origin refs/heads/<branch>` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | No |
 | `checkout` | **Con `--remote`** y solo si la rama no existe en local (`refs/heads/<branch>`) para consultar `origin`; **además, siempre que haya lockfile**, para instalar dependencias (acceso al registro de paquetes) | `git ls-remote --heads origin refs/heads/<branch>` y `git fetch -q --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`; instalación con `pnpm` / `npm` | No |
 | `list` | **Solo con `--remote`** y si hay algún worktree bajo la raíz | `git ls-remote --symref origin HEAD`, `git fetch -q --no-tags origin +refs/heads/<default>:refs/remotes/origin/<default>` y `gh pr list -R <owner>/<repo> --state all --limit <pr_limit> ...` | Sí (con `--remote`) |
 | `pr` | **Siempre** (también en dry-run de actualización, tras superar las comprobaciones locales) | `gh pr view <n> -R <owner>/<repo> --json number,title,headRefName,baseRefName,headRefOid`, `git fetch -q --no-tags origin refs/pull/<n>/head` y `git fetch -q --no-tags origin +refs/heads/<base>:refs/remotes/origin/<base>` | Sí |
