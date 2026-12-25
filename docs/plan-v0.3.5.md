@@ -12,7 +12,7 @@ Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la
 ## 2. Historias
 ### Historia 1 — `SKILL.md` más corto
 `refactor(th-pr-review): move test and mutation details to references`
-- Hoy tiene 4.712 palabras, unas 1.300 en los pasos 4 y 5. Objetivo: menos de 4.000.
+- Tenía 4.712 palabras, unas 1.300 en los pasos 4 y 5; queda en 4.275. El objetivo de menos de 4.000 se fijó sin medir y no se alcanza: los dos bloques que se mueven suman 659 y parte de ese texto tiene que seguir en el `SKILL.md`.
 - Dos archivos nuevos en `references/`, que se leen solo si hacen falta: `typecheck-nx.md` (typecheck en rojo solo fuera del diff) y `mutacion-manual.md`.
 - En el `SKILL.md` quedan cuándo leer cada uno, los OK del usuario, el aviso de credenciales y la prohibición de ejecutar código de un fork.
 - Se mueve el texto sin cambiar ninguna regla.
