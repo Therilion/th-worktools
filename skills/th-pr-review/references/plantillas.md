@@ -50,10 +50,10 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 <Qué cubren, qué no, tests que repiten la implementación, mocks que ocultan la lógica o errores simulados que ni el código ni la dependencia real lanzan.>
 
 ## Seguridad
-<Siempre. Si el PR no toca secretos, validación de entradas ni permisos: «no aplica» y el motivo, sin tabla. No repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido, sin OK o sin dependencias) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
+<Siempre. Si el PR no toca secretos, validación de entradas ni permisos: «no aplica» y el motivo, sin tabla. No repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido o sin OK —tampoco aislado—; o, si falta la herramienta o una dependencia, qué parte no se pudo aislar) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
 | Formato | Fuente | Cómo se probó | Resultado |
 |---|---|---|---|
-| <formato o forma de acceso> | <doc del repo / ayuda local / web / código> | <comando ejecutado o «razonado sobre el código»> | <bloqueado / se salta el arreglo / sin resultado> |
+| <formato o forma de acceso> | <doc del repo / ayuda local / URL de la página abierta o «no se pudo abrir: <url>» (con «soporte no comprobado» si nada más lo confirma) / código> | <comando ejecutado / «aislado: <comando>; deducido: <parte>» / «razonado sobre el código»> | <bloqueado / bloqueado (deducido), si lo decide la parte no ejecutada / se salta el arreglo / sin resultado> |
 ```
 
 ---
@@ -90,6 +90,7 @@ Reglas del formato (`th-review draft` y `th-review publish`):
 
 - **Front-matter:** entre dos `---` al inicio del archivo, con una única clave `event` (`COMMENT`, `APPROVE` o `REQUEST_CHANGES`). Lo que va tras `#` es un comentario. Cualquier otra clave es un error.
 - **`## Inline` (opcional):** cada `### <ruta>:<línea>` o `### <ruta>:<inicio>-<fin>` abre un comentario sobre el lado nuevo del diff (`RIGHT`), tomando el último `:` para separar la línea. El cuerpo llega hasta el siguiente `###` o `##` y no puede quedar vacío. Tanto la línea como el rango completo deben caer dentro de un mismo hunk del diff `merge-base(<base>, HEAD)..HEAD`.
+- **Ubicación única:** no puede haber dos comentarios con la misma ubicación exacta (`<ruta>:<línea>` o `<ruta>:<inicio>-<fin>`); dos rangos distintos que se solapan sí se admiten. Si se repite, `draft` y `publish` salen con `4` (`duplicate comment for <ubicación>; merge them`). Si dos o más hallazgos en línea caen en la misma ubicación, se funden en un solo comentario que nombre todas las causas, con la severidad más alta y 80 palabras en total (recorta la explicación, nunca una causa, y omite la `suggestion` que no las arregle todas); en `report.md` siguen siendo hallazgos distintos.
 - **`## Summary`:** cuerpo de la review que se publica arriba de los comentarios. Obligatorio cuando `event` es `COMMENT` o `REQUEST_CHANGES`.
 - **Bloques de código:** un `##` o `###` dentro de bloques con ```` ``` ```` (incluido ```` ```suggestion ````) forma parte del cuerpo del comentario y no abre otra sección ni otro comentario.
 - **Encabezados inválidos:** cualquier otro `##`, o un `###` fuera de `## Inline`, es un error.
