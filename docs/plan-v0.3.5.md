@@ -56,6 +56,7 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 ## 3. Comprobación manual antes del release
 - Durante la semana, revisar PRs reales con el `SKILL.md` de antes y el de después de la historia 5, sobre el mismo head y a ciegas: no se pierden hallazgos y el agente abre cada referencia cuando toca.
 - Una revisión de un PR propio real: citas con la línea correcta y ninguna regla perdida al mover texto a `references/`.
+- Lo nuevo de la historia 2, si el PR da ocasión: un solo comentario para dos causas en la misma línea, prueba de seguridad aislada y fuentes con la página abierta. Lo que no se pruebe se anota aquí.
 - Lo que la v0.3.4 no probó en un caso real, si el PR da ocasión: prueba temporal, repetición del typecheck, hallazgos «ya comentado», re-revisión y publicación. Lo que no se pruebe se anota aquí.
 
 ## 4. Definition of Done — v0.3.5
