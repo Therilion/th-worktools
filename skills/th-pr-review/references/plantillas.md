@@ -50,10 +50,10 @@ Informe local para el usuario (`../report.md`, junto a `code/`). No se publica e
 <Qué cubren, qué no, tests que repiten la implementación, mocks que ocultan la lógica o errores simulados que ni el código ni la dependencia real lanzan.>
 
 ## Seguridad
-<Siempre. Si el PR no toca secretos, validación de entradas ni permisos: «no aplica» y el motivo, sin tabla. No repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido o sin OK —tampoco aislado—; o, si falta la herramienta o una dependencia, qué parte no se pudo aislar) o la lista salió del código sin fuentes, indícalo aquí con el motivo. Si solo se lo saltan formatos cuyo soporte quedó «no comprobado», es una duda, no un crítico o mayor.>
+<Siempre. Si el PR no toca secretos, validación de entradas ni permisos: «no aplica» y el motivo, sin tabla. No repetir en «Pruebas realizadas». Si no se ejecutó (fork, `gh` fallido o sin OK —tampoco aislado—; o, si falta la herramienta o una dependencia, qué parte no se pudo aislar) o la lista salió del código sin fuentes, indícalo aquí con el motivo.>
 | Formato | Fuente | Cómo se probó | Resultado |
 |---|---|---|---|
-| <formato o forma de acceso> | <doc del repo / ayuda local / URL de la página abierta o «no se pudo abrir: <url>» (con «soporte no comprobado» si nada más lo confirma) / código> | <comando ejecutado / «aislado: <comando>; deducido: <parte>» / «razonado sobre el código»> | <bloqueado / se salta el arreglo / sin resultado> |
+| <formato o forma de acceso> | <doc del repo / ayuda local / URL de la página abierta o «no se pudo abrir: <url>» (con «soporte no comprobado» si nada más lo confirma) / código> | <comando ejecutado / «aislado: <comando>; deducido: <parte>» / «razonado sobre el código»> | <bloqueado / bloqueado (deducido), si lo decide la parte no ejecutada / se salta el arreglo / sin resultado> |
 ```
 
 ---
