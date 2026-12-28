@@ -42,6 +42,30 @@ Detalle del paso 3 (`verify.sh`):
 - Úsalo con el mismo `--agents`, si lo usaste en `install.sh`, para comprobar que cada agente ve los skills.
 - Solo lee. Sale con `0` si todo está bien, con `2` si el uso es incorrecto o el agente no está soportado, con `3` si falta en el `PATH` `git`, `jq` o un agente de `--agents`, y con `4` si algo está roto.
 
+## Desinstalar
+
+1. **Antes de desinstalar**, cierra los worktrees que no quieras conservar mientras `th-wt` sigue enlazado:
+
+   ```sh
+   th-wt close <rama|ruta> --yes
+   ```
+
+2. Desde la raíz del clon (o de cualquier otro clon si borraste o moviste el original), simula primero y confirma después:
+
+   ```sh
+   ./uninstall.sh        # muestra qué enlaces quitaría, no cambia nada
+   ./uninstall.sh --yes  # los quita
+   ```
+
+   Quita los enlaces del kit de `~/.claude/skills/`, `~/.gemini/config/skills/`, `~/.local/bin/` y `~/.local/share/th-worktools` (solo si es un enlace), aunque el agente ya no esté en el `PATH`. No toca archivos, carpetas ni enlaces ajenos, ni carpetas vacías. Si ya no queda nada que quitar, dice `nothing to remove` y sale con `0`.
+
+3. `uninstall.sh` deja intacto el resto; bórralo a mano solo si no lo necesitas:
+
+   - **Clon:** la carpeta del repo donde clonaste `th-worktools` (si `~/.local/share/th-worktools` era una carpeta real, se conserva).
+   - **Configuración:** `${XDG_CONFIG_HOME:-$HOME/.config}/th-worktools`.
+   - **Worktrees:** `${TH_WORKTREES_ROOT:-$HOME/.worktrees}` (o la raíz definida en `config`). **Revisa antes que no quede trabajo sin commitear o sin subir**; puede contener cambios locales y revisiones de PR.
+   - **Permisos sugeridos (si los copiaste):** quita sus entradas de `~/.claude/settings.json` y `~/.gemini/antigravity-cli/settings.json`.
+
 ## Versiones
 
 Cada versión tiene su tag, su release en [GitHub](https://github.com/Therilion/th-worktools/releases) y su entrada en [`CHANGELOG.md`](CHANGELOG.md), generados con release-please a partir de los commits. Para instalar una versión concreta, en el paso 2 añade `--branch vX.Y.Z` al `git clone` (con la versión de la lista de releases) y sigue igual el resto de los pasos 2 y 3:
