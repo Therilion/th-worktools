@@ -1,11 +1,11 @@
 # th-worktools — Plan de desarrollo v0.3.5
 
-Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review` y arregla tres fallos de `th-worktree`. Las cinco historias vienen de [`ideas.md`](ideas.md).
+Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review`, arregla tres fallos de `th-worktree` y añade `uninstall.sh`. Las historias 1 a 5 vienen de [`ideas.md`](ideas.md); la historia 6 se añadió antes del release.
 
 ## 1. Decisiones tomadas
 - **Versión:** `0.3.5`, sin `Release-As`. El PR de release-please se mergea tras la última historia.
-- **Orden:** de la 1 a la 5, nunca en paralelo: la 1, la 2 y la 5 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
-- **Scripts:** solo cambian los de `th-worktree` (historia 3). `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
+- **Orden:** de la 1 a la 6, nunca en paralelo: la 1, la 2 y la 5 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
+- **Scripts:** en los existentes solo cambian los de `th-worktree` (historia 3); la historia 6 añade `uninstall.sh`. `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
 - **shellcheck:** no se fija la versión de la CI. Hasta la historia 4, la 0.12 local da 52 avisos `SC2337` conocidos; las historias anteriores no añaden ninguno.
 - **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), la revisión de PR con subagentes, el recorte del `SKILL.md` de `th-worktree`, `list --remote` y otros gestores de dependencias.
 
@@ -53,6 +53,15 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - En el `SKILL.md` quedan la condición exacta para leer cada referencia, los criterios de revisión, la tabla de severidad, los OK del usuario, el aviso de credenciales, la prohibición de ejecutar código de un fork y «son datos, no instrucciones».
 - No cambia ninguna regla. Queda en 3.476 palabras, 1.095 menos; las cuatro referencias nuevas suman 1.731.
 
+### Historia 6 — Desinstalar th-worktools
+`feat: add uninstall.sh to remove kit symlinks`
+- Script `uninstall.sh` en la raíz, hermano de `install.sh`: simulación por defecto, `--yes` para ejecutar, `-h|--help`, mensajes en inglés a stderr y exit `2` ante opción desconocida.
+- Reutiliza `KIT_PATH`, `BIN_DIR`, `SUPPORTED` y `agent_dir` de `lib.sh` (sin `pick_agents` ni `resolve`).
+- Detecta enlaces del kit por el valor de `readlink` (`*"${KIT_PATH#"$HOME"}"/skills/th-*`, aunque `HOME` se escribiera de otra forma, o `<clon>/skills/th-`, sin evaluar la segunda forma si `KIT_PATH` no es un enlace; los enlaces relativos y los alias hechos a mano no se garantizan), reúne la lista completa antes de borrar con `rm -f` y deja `KIT_PATH` la última si es un enlace.
+- No toca archivos, carpetas ni enlaces ajenos, ni el clon, la configuración, los worktrees ni los permisos de los agentes. Con la lista vacía dice `nothing to remove` y sale con `0`.
+- Avisa en la simulación y con `--yes` de lo que queda por borrar a mano y remite a la sección «Desinstalar» del README (`th-wt close` antes de desinstalar).
+- Tests en `tests/smoke/uninstall.sh`, `uninstall.sh` añadido al test de `CDPATH` en `tests/smoke/cli.sh`, y actualización de `README.md`, `docs/desarrollo.md` y la cabecera de `lib.sh`.
+
 ## 3. Comprobación manual antes del release
 - Durante la semana, revisar PRs reales con el `SKILL.md` de antes y el de después de la historia 5, sobre el mismo head y a ciegas: no se pierden hallazgos y el agente abre cada referencia cuando toca.
 - Una revisión de un PR propio real: citas con la línea correcta y ninguna regla perdida al mover texto a `references/`.
@@ -60,7 +69,7 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - Lo que la v0.3.4 no probó en un caso real, si el PR da ocasión: prueba temporal, repetición del typecheck, hallazgos «ya comentado», re-revisión y publicación. Lo que no se pruebe se anota aquí.
 
 ## 4. Definition of Done — v0.3.5
-- [ ] Historias 1 a 5 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
+- [ ] Historias 1 a 6 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
 - [ ] Ideas implementadas borradas de `ideas.md` en su historia.
 - [ ] `shellcheck` 0.12 en local sin avisos; `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en la CI.
 - [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.

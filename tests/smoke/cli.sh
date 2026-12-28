@@ -153,8 +153,8 @@ expect_usage_lines "th-wt: unknown subcommand: new"$'\n'"x" "$generic" $'new\nx'
 pass "$name"
 
 # Desde el padre del clon: una ruta relativa sin "./" que cd busca en CDPATH.
-name="con CDPATH exportado, los 5 entrypoints arrancan por ruta relativa"
-for f in install.sh verify.sh skills/th-worktree/scripts/th-wt skills/th-repo-context/scripts/th-ctx skills/th-pr-review/scripts/th-review; do
+name="con CDPATH exportado, los 6 entrypoints arrancan por ruta relativa"
+for f in install.sh verify.sh uninstall.sh skills/th-worktree/scripts/th-wt skills/th-repo-context/scripts/th-ctx skills/th-pr-review/scripts/th-review; do
   rc=0
   (cd "$(dirname "$ROOT")" && CDPATH="$TMP:." "$(basename "$ROOT")/$f" --help >/dev/null 2>"$TMP/cdpath.err") || rc=$?
   [ "$rc" = 0 ] || fail "$name: $f: exit=$rc: [$(cat "$TMP/cdpath.err")]"

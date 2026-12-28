@@ -60,7 +60,7 @@ El workflow `.github/workflows/release.yml` se ejecuta en cada `push` a `main`: 
 
 ### Estructura y patrón de cada archivo
 
-- **Un archivo por tema en `tests/smoke/`:** cada archivo (`cli.sh`, `no-prompt.sh`, `new.sh`, `new-errors.sh`, `deps.sh`, `checkout.sh`, `checkout-errors.sh`, `list.sh`, `list-remote.sh`, `close.sh`, `close-remote.sh`, `pr.sh`, `pr-errors.sh`, `close-pr.sh`, `install.sh`, `install-errors.sh`, `verify.sh`, `verify-errors.sh`) es ejecutado por `tests/smoke.sh` en un subproceso propio con su propio entorno temporal.
+- **Un archivo por tema en `tests/smoke/`:** cada archivo (`cli.sh`, `no-prompt.sh`, `new.sh`, `new-errors.sh`, `deps.sh`, `checkout.sh`, `checkout-errors.sh`, `list.sh`, `list-remote.sh`, `close.sh`, `close-remote.sh`, `pr.sh`, `pr-errors.sh`, `close-pr.sh`, `install.sh`, `install-errors.sh`, `verify.sh`, `verify-errors.sh`, `uninstall.sh`) es ejecutado por `tests/smoke.sh` en un subproceso propio con su propio entorno temporal.
 - **Carga de la fixture:** todo archivo en `tests/smoke/` empieza con `set -euo pipefail` y carga [`tests/lib.sh`](../tests/lib.sh):
   ```bash
   # shellcheck source=../lib.sh source-path=SCRIPTDIR
@@ -123,7 +123,7 @@ Cuando un test necesita simular que `main` avanzó en `origin` sin que el clon l
 - **`gh` falso (`list-remote.sh` y `close-remote.sh`):** se coloca un script `$TMP/bin/gh` al principio del `PATH` que guarda los argumentos recibidos en `$TMP/gh.calls` e imprime el JSON preparado en `$TMP/gh.json` (o devuelve `exit 1` con error en stderr para probar fallos de autenticación).
 - **`ssh` falso (`no-prompt.sh`):** un script que guarda su argv para comprobar que `th-wt` añade `-o BatchMode=yes`; se usa como `core.sshCommand`, como `GIT_SSH_COMMAND` del llamador o como `ssh` al principio del `PATH`, con `origin` apuntando a una URL `git@...` real, sin el `insteadOf` global.
 - **`PATH` mínimo para dependencias faltantes (código `3`):** se crea un directorio temporal con symlinks solo a las utilidades básicas (`bash`, `git`, `jq`, `awk`, `sed`, `cat`, `env`), omitiendo el binario cuya ausencia se quiere verificar (`git` o `jq` en [`tests/smoke/new-errors.sh`](../tests/smoke/new-errors.sh); `gh` en [`tests/smoke/list-remote.sh`](../tests/smoke/list-remote.sh) y [`tests/smoke/close-remote.sh`](../tests/smoke/close-remote.sh)), y se ejecuta con `PATH="$shim"`.
-- **`HOME` temporal y agentes falsos (`install.sh`, `install-errors.sh`, `verify.sh` y `verify-errors.sh`):** los tests de instalación y de `verify.sh` usan un `HOME` temporal y binarios `claude`/`agy` falsos en un directorio temporal dentro del `PATH` (`PATH="$TMP/fakebin:/usr/bin:/bin"`); el test de directorios que no son `th-*` copia el kit a `$TMP/kit` para no escribir nada en el repositorio.
+- **`HOME` temporal y agentes falsos (`install.sh`, `install-errors.sh`, `verify.sh`, `verify-errors.sh` y `uninstall.sh`):** los tests de instalación, de `verify.sh` y de `uninstall.sh` usan un `HOME` temporal y binarios `claude`/`agy` falsos en un directorio temporal dentro del `PATH` (`PATH="$TMP/fakebin:/usr/bin:/bin"`); el test de directorios que no son `th-*` copia el kit a `$TMP/kit` para no escribir nada en el repositorio.
 
 ### Compatibilidad con Bash 3.2 y BSD/GNU en los tests
 

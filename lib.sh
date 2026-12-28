@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by install.sh and verify.sh; they define err, die and bad_usage before calling pick_agents.
+# Shared by install.sh, verify.sh and uninstall.sh; install.sh and verify.sh define err, die and bad_usage before calling pick_agents.
 
 # shellcheck disable=SC2034 # used by the scripts that load this file
 KIT_PATH="$HOME/.local/share/th-worktools"
