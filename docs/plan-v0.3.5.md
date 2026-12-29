@@ -1,13 +1,13 @@
 # th-worktools — Plan de desarrollo v0.3.5
 
-Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review`, arregla tres fallos de `th-worktree` y añade `uninstall.sh`. Las historias 1 a 5 vienen de [`ideas.md`](ideas.md); la historia 6 se añadió antes del release.
+Patch de correcciones: cierra los huecos que dejaron las revisiones reales de la v0.3.4 en `th-pr-review`, arregla cinco fallos de `th-worktree` y añade `uninstall.sh`. Las historias 1 a 5 y la 7 vienen de [`ideas.md`](ideas.md); la 6 y la 7 se añadieron antes del release.
 
 ## 1. Decisiones tomadas
 - **Versión:** `0.3.5`, sin `Release-As`. El PR de release-please se mergea tras la última historia.
-- **Orden:** de la 1 a la 6, nunca en paralelo: la 1, la 2 y la 5 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
-- **Scripts:** en los existentes solo cambian los de `th-worktree` (historia 3); la historia 6 añade `uninstall.sh`. `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
+- **Orden:** de la 1 a la 7, nunca en paralelo: la 1, la 2 y la 5 tocan el mismo `SKILL.md`; la 3 y la 4, los mismos tests.
+- **Scripts:** en los existentes solo cambian los de `th-worktree` (historias 3 y 7); la historia 6 añade `uninstall.sh`. `draft` sigue sin validar `report.md` y rechazando dos comentarios en la misma línea.
 - **shellcheck:** no se fija la versión de la CI. Hasta la historia 4, la 0.12 local da 52 avisos `SC2337` conocidos; las historias anteriores no añaden ninguno.
-- **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), la revisión de PR con subagentes, el recorte del `SKILL.md` de `th-worktree`, `list --remote` y otros gestores de dependencias.
+- **Fuera:** la revisión cruzada del plan (skill nuevo, candidata a v0.4.0), las respuestas del autor en las re-revisiones (falta un PR real), la revisión de PR con subagentes, el recorte del `SKILL.md` de `th-worktree`, `list --remote`, otros gestores de dependencias y las candidatas a la v0.3.6 (en `ideas.md`).
 
 ## 2. Historias
 ### Historia 1 — `SKILL.md` más corto
@@ -62,6 +62,17 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - Avisa en la simulación y con `--yes` de lo que queda por borrar a mano y remite a la sección «Desinstalar» del README (`th-wt close` antes de desinstalar).
 - Tests en `tests/smoke/uninstall.sh`, `uninstall.sh` añadido al test de `CDPATH` en `tests/smoke/cli.sh`, y actualización de `README.md`, `docs/desarrollo.md` y la cabecera de `lib.sh`.
 
+### Historia 7 — Avisos y protecciones de `th-worktree`
+`fix(th-worktree): reject keep prefixes and flag missing worktrees`
+
+Reproducidos el 2026-12-29 en un repo de prueba en macOS.
+- **`keep` que no protege:** `keep origin/<rama>` y `keep refs/heads/<rama>` pasan la validación, pero nunca coinciden con la rama, y `close --yes` la borra si está contenida en la rama por defecto. Rechazarlos en `check_conf_entry` con `4` e indicar la forma correcta (`keep <rama>`), también en el `.conf` de la organización.
+- Efecto a documentar: un `.conf` que ya tenga esas líneas pasa a dar error hasta corregirlo, y una rama local llamada de verdad `origin/…` no se puede proteger con `keep`.
+- **`checkout` de una rama cuyo worktree se borró a mano:** sale con `4` y da una ruta que ya no existe. Sigue saliendo con `4`, pero dice que el directorio no existe y sugiere `git worktree prune`. Si ese worktree está bloqueado, `prune` no lo quita: sugerir antes `git worktree unlock`.
+- **`tests/smoke/review-test.sh`:** falla con «Argument list too long» si el entorno exporta `out`. Añadir `unset out` al empezar.
+- Un test por cada fallo de `th-worktree`, escrito antes que el arreglo. El de `review-test.sh` se comprueba ejecutándolo con `out=x`.
+- No toca `th-pr-review` (ni `SKILL.md` ni scripts), para no alterar la comparación de §3.
+
 ## 3. Comprobación manual antes del release
 - Durante la semana, revisar PRs reales con el `SKILL.md` de antes y el de después de la historia 5, sobre el mismo head y a ciegas: no se pierden hallazgos y el agente abre cada referencia cuando toca.
 - Una revisión de un PR propio real: citas con la línea correcta y ninguna regla perdida al mover texto a `references/`.
@@ -69,7 +80,7 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 - Lo que la v0.3.4 no probó en un caso real, si el PR da ocasión: prueba temporal, repetición del typecheck, hallazgos «ya comentado», re-revisión y publicación. Lo que no se pruebe se anota aquí.
 
 ## 4. Definition of Done — v0.3.5
-- [ ] Historias 1 a 6 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
+- [ ] Historias 1 a 7 mergeadas con squash, con `docs/<skill>.md` actualizado donde cambie el comportamiento.
 - [ ] Ideas implementadas borradas de `ideas.md` en su historia.
 - [ ] `shellcheck` 0.12 en local sin avisos; `shellcheck`, `tests/lint-skills.sh` y `tests/smoke.sh` en verde en la CI.
 - [ ] Comprobación manual hecha y resultado anotado aquí, sin datos del trabajo.

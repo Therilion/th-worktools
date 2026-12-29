@@ -2,6 +2,13 @@
 
 Ideas que quedan fuera de la versión en curso, agrupadas por skill.
 
+## Candidatas a la v0.3.6
+
+Reproducidas el 2026-12-29 en macOS; el detalle de cada una está en su sección.
+
+- **Rutas con otras mayúsculas en APFS** (`th-worktree` y `th-repo-context`): `check_root_overlap`, la búsqueda de worktrees de `list`, `link` y `close`, la URL de `origin`, y `target_allowed` y `ctx_docs_covered` en `th-ctx`. Lo más grave: con la raíz de worktrees dentro del repo y escrita con otras mayúsculas, `new` no la rechaza y crea el worktree dentro del checkout principal.
+- **`install.sh`** (Instalación, CI y releases): `--link-here` desde un worktree, que deja el kit roto al borrar ese worktree, y el falso «broken symlink» con un enlace a un archivo regular.
+
 ## `th-worktree`
 
 ### Subcomandos
