@@ -307,6 +307,11 @@ check_conf_entry() {
       reason="keep must be a branch name or a pattern with a single '*': $p"
       return 1
     fi
+    case "$p" in
+      origin/*|refs/*|remotes/origin/*)
+        reason="keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): $p"
+        return 1 ;;
+    esac
     return 0
   fi
   if [ "$action" != link ] && [ "$action" != "link?" ]; then

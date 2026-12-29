@@ -258,3 +258,52 @@ case "$err" in *"cannot read origin"*) fail "$name: (b) consultó origin antes d
 [ -L "$dest2" ] || fail "$name: (b) el symlink desapareció o dejó de ser symlink"
 [ "$(readlink "$dest2")" = "$target2" ] || fail "$name: (b) cambió el destino del symlink"
 pass "$name"
+
+name="checkout con el directorio del worktree borrado → exit 4 con el mensaje exacto y tras git worktree remove funciona"
+git -C "$TMP/repo" worktree add -q "$TMP/gone-wt" -b feature/gone
+rm -rf "$TMP/gone-wt"
+dest="$HOME/.worktrees/acme/demo/feature-gone"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/gone 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-wt: worktree directory of feature/gone not found: $TMP/gone-wt (it may have been moved or be on a drive that is not mounted; if it is really gone: git worktree remove $(printf %q "$TMP/gone-wt"))" ] || fail "$name: stderr=[$err]"
+[ ! -e "$dest" ] || fail "$name: se creó el destino"
+git -C "$TMP/repo" worktree remove "$TMP/gone-wt" || fail "$name: git worktree remove falló"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/gone 2>&1)" || rc=$?
+[ "$rc" = 0 ] || fail "$name: (reintento) exit=$rc, esperado 0: [$err]"
+[ -d "$dest" ] || fail "$name: (reintento) no se creó $dest"
+pass "$name"
+
+name="checkout con el directorio del worktree borrado y bloqueado, con un espacio en la ruta → exit 4 y los comandos del mensaje, tal cual, lo arreglan"
+gone="$TMP/gone locked"
+git -C "$TMP/repo" worktree add -q "$gone" -b feature/gone-locked
+git -C "$TMP/repo" worktree lock --reason "on external drive" "$gone"
+rm -rf "$gone"
+dest="$HOME/.worktrees/acme/demo/feature-gone-locked"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/gone-locked 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+cleanup="git worktree unlock $(printf %q "$gone") && git worktree remove $(printf %q "$gone")"
+[ "$err" = "th-wt: worktree directory of feature/gone-locked not found: $gone (it may have been moved or be on a drive that is not mounted; if it is really gone: $cleanup)" ] || fail "$name: stderr=[$err]"
+[ ! -e "$dest" ] || fail "$name: se creó el destino"
+(cd "$TMP/repo" && eval "$cleanup") || fail "$name: falló [$cleanup]"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/gone-locked 2>&1)" || rc=$?
+[ "$rc" = 0 ] || fail "$name: (reintento) exit=$rc, esperado 0: [$err]"
+[ -d "$dest" ] || fail "$name: (reintento) no se creó $dest"
+pass "$name"
+
+name="checkout con la rama en dos worktrees (el primero borrado y el segundo vivo) → exit 4 con la ruta que existe y sin sugerir limpiar"
+git -C "$TMP/repo" worktree add -q "$TMP/two-gone" -b feature/two-wt
+git -C "$TMP/repo" worktree add -q -f "$TMP/two-live" feature/two-wt
+rm -rf "$TMP/two-gone"
+order="$(git -C "$TMP/repo" worktree list --porcelain | awk -v t="branch refs/heads/feature/two-wt" '/^worktree /{p=substr($0,10)} $0==t{print p}')"
+[ "$order" = "$(printf '%s\n%s' "$TMP/two-gone" "$TMP/two-live")" ] || fail "$name: orden inesperado en git worktree list: [$order]"
+dest="$HOME/.worktrees/acme/demo/feature-two-wt"
+rc=0
+err="$(cd "$TMP/repo" && "$WT" checkout feature/two-wt 2>&1)" || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$err]"
+[ "$err" = "th-wt: branch feature/two-wt is already checked out in $TMP/two-live" ] || fail "$name: stderr=[$err]"
+[ ! -e "$dest" ] || fail "$name: se creó el destino"
+pass "$name"
