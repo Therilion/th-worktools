@@ -3,7 +3,7 @@
 # shellcheck disable=SC2154 # $repo and $wt_porcelain are set by resolve_repo in lib.sh
 
 checkout_worktree() {
-  local branch dest remote json remote_heads busy_path in_use fetch_err f2 remote_exists track=0 pr_copy=0
+  local branch dest remote json remote_heads busy_rows busy_path busy_locked wt_locked wt_path cleanup in_use fetch_err f2 remote_exists track=0 pr_copy=0
   case "${1:-}" in
     "") bad_usage "missing <branch>" ;;
     -h|--help) usage; exit 0 ;;
@@ -31,8 +31,29 @@ checkout_worktree() {
   [ "$pr_copy" = 1 ] || read_repo_conf
 
   if git show-ref --verify --quiet "refs/heads/$branch"; then
-    busy_path="$(awk -v t="branch refs/heads/$branch" '/^worktree /{p=substr($0,10)} $0==t{print p}' <<<"$wt_porcelain")"
-    [ -z "$busy_path" ] || die 4 "branch $branch is already checked out in $busy_path"
+    busy_rows="$(awk -v t="branch refs/heads/$branch" '
+      /^worktree / { p=substr($0,10); m=0; l=0; next }
+      $0 == t { m=1; next }
+      $0 == "locked" || /^locked / { l=1; next }
+      /^$/ { if (m) { printf "%d\t%s\n", l, p; m=0; l=0 } }
+      END { if (m) printf "%d\t%s\n", l, p }' <<<"$wt_porcelain")"
+    if [ -n "$busy_rows" ]; then
+      busy_path=""
+      busy_locked=0
+      while IFS=$'\t' read -r wt_locked wt_path; do
+        if [ -d "$wt_path" ]; then
+          die 4 "branch $branch is already checked out in $wt_path"
+        fi
+        if [ -z "$busy_path" ]; then
+          busy_path="$wt_path"
+          busy_locked="$wt_locked"
+        fi
+      done <<<"$busy_rows"
+      cleanup="git worktree remove $(printf %q "$busy_path")"
+      [ "$busy_locked" = 0 ] || cleanup="git worktree unlock $(printf %q "$busy_path") && $cleanup"
+      # removing the registration of a worktree that was only moved or unmounted leaves it unusable
+      die 4 "worktree directory of $branch not found: $busy_path (it may have been moved or be on a drive that is not mounted; if it is really gone: $cleanup)"
+    fi
     in_use="$(branch_in_use "$branch" "$wt_porcelain" "")" || exit 1
     [ -z "$in_use" ] || die 4 "branch $branch is being ${in_use%%$'\t'*} in ${in_use#*$'\t'}"
     echo "th-wt: creating worktree $dest (branch $branch)" >&2

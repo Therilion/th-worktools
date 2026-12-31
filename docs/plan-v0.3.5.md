@@ -66,11 +66,11 @@ Reproducidos el 2026-12-25 en un repo de prueba en macOS.
 `fix(th-worktree): reject keep prefixes and flag missing worktrees`
 
 Reproducidos el 2026-12-29 en un repo de prueba en macOS.
-- **`keep` que no protege:** `keep origin/<rama>` y `keep refs/heads/<rama>` pasan la validación, pero nunca coinciden con la rama, y `close --yes` la borra si está contenida en la rama por defecto. Rechazarlos en `check_conf_entry` con `4` e indicar la forma correcta (`keep <rama>`), también en el `.conf` de la organización.
-- Efecto a documentar: un `.conf` que ya tenga esas líneas pasa a dar error hasta corregirlo, y una rama local llamada de verdad `origin/…` no se puede proteger con `keep`.
-- **`checkout` de una rama cuyo worktree se borró a mano:** sale con `4` y da una ruta que ya no existe. Sigue saliendo con `4`, pero dice que el directorio no existe y sugiere `git worktree prune`. Si ese worktree está bloqueado, `prune` no lo quita: sugerir antes `git worktree unlock`.
-- **`tests/smoke/review-test.sh`:** falla con «Argument list too long» si el entorno exporta `out`. Añadir `unset out` al empezar.
-- Un test por cada fallo de `th-worktree`, escrito antes que el arreglo. El de `review-test.sh` se comprueba ejecutándolo con `out=x`.
+- **`keep` que no protege:** `keep origin/<rama>`, `keep refs/…` y `keep remotes/origin/<rama>` pasan la validación, pero nunca coinciden con la rama, y `close --yes` la borra si está contenida en la rama por defecto. Rechazarlos en `check_conf_entry` con `4` (sin distinguir mayúsculas; solo el prefijo literal, también con `*`) e indicar la forma correcta (`keep <branch>`), también en el `.conf` de la organización.
+- Efecto a documentar: un `.conf` que ya tenga esas líneas pasa a dar error hasta corregirlo, y una rama local llamada de verdad `origin/…` no se puede proteger por nombre exacto, solo con un comodín como `keep origin*/release/1`.
+- **`checkout` de una rama cuyo worktree se borró a mano:** sale con `4` y da una ruta que ya no existe. Sigue saliendo con `4`, pero dice que el directorio no se encuentra, avisa de que puede haberse movido o estar en un disco sin montar y sugiere `git worktree remove <ruta>` en vez de `prune` (porque `prune` borra también el registro de otros worktrees sin directorio, incluido uno a medio rebase). Si ese worktree está bloqueado, sugiere antes `git worktree unlock <ruta>`. Si la rama también está abierta en un worktree que existe, da esa ruta.
+- **`tests/smoke/review-test.sh`:** falla con «Argument list too long» si el entorno exporta `out` o `err`. Añadir `unset out err` en `tests/lib.sh`.
+- Un test por cada fallo de `th-worktree`, escrito antes que el arreglo. El de `review-test.sh` se comprueba ejecutándolo con `out=x err=x`.
 - No toca `th-pr-review` (ni `SKILL.md` ni scripts), para no alterar la comparación de §3.
 
 ## 3. Comprobación manual antes del release

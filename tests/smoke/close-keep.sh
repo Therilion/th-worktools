@@ -65,7 +65,7 @@ err="$(cd "$TMP/repo" && "$WT" close feature/a --yes 2>&1)" || rc=$?
 ! git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/a || fail "$name: no se borró feature/a"
 pass "$name"
 
-name="close con una línea keep inválida (sin valor, dos palabras, nombre inválido, dos *) sale con 4 con la línea y el motivo, sin borrar nada"
+name="close con una línea keep inválida (sin valor, dos palabras, nombre inválido, dos *, prefijos) sale con 4 con la línea y el motivo, sin borrar nada"
 rm -f "$CONF"
 (cd "$TMP/repo" && "$WT" new feature/inv >/dev/null 2>&1) || fail "$name: th-wt new falló"
 dest="$HOME/.worktrees/acme/demo/feature-inv"
@@ -85,7 +85,26 @@ done <<'EOL'
 2|# comentario\nkeep a b\n|expected 'keep <branch>'
 1|keep bad..name\n|keep must be a branch name or a pattern with a single '*': bad..name
 1|keep a/*/*\n|keep must be a branch name or a pattern with a single '*': a/*/*
+1|keep origin/release/1\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): origin/release/1
+1|keep Origin/release/1\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): Origin/release/1
+1|keep origin/*\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): origin/*
+1|keep refs/heads/release/1\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): refs/heads/release/1
+1|keep refs/remotes/origin/release/1\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): refs/remotes/origin/release/1
+1|keep remotes/origin/release/1\n|keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): remotes/origin/release/1
 EOL
+pass "$name"
+
+name="con keep origin*/release/1, close --yes conserva la rama local origin/release/1"
+printf 'keep origin*/release/1\n' > "$CONF"
+(cd "$TMP/repo" && "$WT" new origin/release/1 >/dev/null 2>&1) || fail "$name: th-wt new falló"
+dest="$HOME/.worktrees/acme/demo/origin-release-1"
+rc=0
+(cd "$TMP/repo" && "$WT" close origin/release/1 --yes 2>"$TMP/ko.err" >"$TMP/ko.out") || rc=$?
+[ "$rc" = 0 ] || fail "$name: exit=$rc, esperado 0: [$(cat "$TMP/ko.err")]"
+[ ! -s "$TMP/ko.out" ] || fail "$name: stdout no vacío: [$(cat "$TMP/ko.out")]"
+[ ! -e "$dest" ] || fail "$name: sigue el directorio"
+git -C "$TMP/repo" show-ref --verify --quiet refs/heads/origin/release/1 || fail "$name: se borró la rama origin/release/1"
+grep -qxF "th-wt: branch origin/release/1 kept: it is a long-lived branch (keep origin*/release/1)" "$TMP/ko.err" || fail "$name: falta el aviso exacto: [$(cat "$TMP/ko.err")]"
 pass "$name"
 
 name="new con un .conf con keep y link crea el worktree y enlaza (keep no es acción desconocida)"

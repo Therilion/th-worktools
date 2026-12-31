@@ -314,3 +314,14 @@ out="$(cd "$TMP/repo" && "$WT" new feature/o18 --json 2>"$TMP/o18.err")" || fail
 [ "$(jq -c .linked <<<"$out")" = '[".spec/local"]' ] || fail "$name: salida=[$out]"
 (cd "$TMP/repo" && "$WT" close feature/o18 >/dev/null 2>"$TMP/o18c.err") || fail "$name: th-wt close falló: [$(cat "$TMP/o18c.err")]"
 pass "$name"
+
+name="keep con prefijo en el org conf sale con 4 con '<org conf>:<línea>: <motivo>', sin worktree ni rama"
+rm -f "$CONF"
+printf 'keep origin/release/1\n' > "$ORG"
+rc=0
+(cd "$TMP/repo" && "$WT" new feature/o19 2>"$TMP/o19.err" >"$TMP/o19.out") || rc=$?
+[ "$rc" = 4 ] || fail "$name: exit=$rc, esperado 4: [$(cat "$TMP/o19.err")]"
+grep -qxF "th-wt: $ORG:1: keep takes a local branch name, without 'origin/', 'refs/' or 'remotes/origin/' (use 'keep <branch>'): origin/release/1" "$TMP/o19.err" || fail "$name: stderr=[$(cat "$TMP/o19.err")]"
+[ ! -e "$WTS/feature-o19" ] || fail "$name: quedó el worktree"
+! git -C "$TMP/repo" show-ref --verify --quiet refs/heads/feature/o19 || fail "$name: quedó la rama"
+pass "$name"

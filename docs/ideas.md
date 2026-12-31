@@ -17,7 +17,6 @@ Reproducidas el 2026-12-29 en macOS; el detalle de cada una está en su sección
 - `th-wt link`: reusar `apply_repo_conf` de `lib.sh` (saltando los enlaces que ya están y sin deshacer el worktree) en vez del bucle propio de `link.sh`, y que `read_repo_conf` guarde la ruta del `.conf` para el aviso «no repo config».
 - Que `--base` acepte tags y SHAs (hoy es siempre `origin/<rama>`).
 - `th-wt new`/`checkout`: ramas distintas con el mismo nombre normalizado (`feature/a-b` y `feature-a/b` → `feature-a-b`) chocan; la segunda sale con «destination already exists» sin decir qué rama ocupa la ruta.
-- `th-wt checkout` de una rama abierta en un worktree «prunable» (directorio borrado a mano): sale con 4 y da una ruta que ya no existe; sugerir `git worktree prune`.
 - `th-wt new`/`checkout`: si otra ejecución crea la misma rama, en el mismo commit, justo antes de `git worktree add`, la limpieza de `add_branch_worktree` borra esa rama ajena (`update-ref -d` solo comprueba que siga apuntando a `$start`). `new` vuelve a mirar la rama tras el fetch, así que la ventana es mínima; `checkout --remote` no lo hace y la suya dura todo el fetch (reproducido en los dos). `pr` usa la misma función y no se probó.
 - Registro de la base de cada worktree (en `~/.worktrees/<owner>/<repo>/`) para soportar ramas apiladas sin PR y mostrar el árbol del stack en `list`.
 - `th-wt list`: con `$HOME` como repo de dotfiles, un worktree sin `.git` informa el estado de ese repo (`git status` sube por los directorios padre) en lugar de `dirty: null`.
@@ -52,7 +51,6 @@ Reproducidas el 2026-12-29 en macOS; el detalle de cada una está en su sección
 - `.conf` de organización: que el `.conf` de un repo pueda quitar una regla heredada de `repos/<owner>.conf` (hoy solo puede reemplazar una ruta, p. ej. relajar `link .wiki` a `link? .wiki`, o el `deps-prefix`; no puede anular un `link` ni un `keep`).
 - `.conf`: admitir rutas con espacios (hoy `link` toma una sola palabra; cambia el formato de la línea).
 - `.conf`: rechazar `node_modules` no cubre un `link` a un directorio que es a su vez un paquete del workspace (p. ej. un `packages/local` ignorado con su propio `package.json`): `pnpm install` crearía su `node_modules` a través del symlink en el checkout principal. Opciones: rechazar el enlace de directorios que contengan un `package.json`, o no instalar cuando hay enlaces a directorios.
-- `.conf`: `keep refs/heads/<rama>` u `keep origin/<rama>` pasan la validación (son nombres de rama válidos) pero nunca coinciden con la rama que se cierra, que se borra si está contenida. Rechazar o avisar de esos prefijos.
 - `check_root_overlap` y la búsqueda de worktrees de `list`, `link` y `close` comparan la raíz como texto; con la raíz escrita con otras mayúsculas o en otra normalización Unicode (APFS) no detectan el solapamiento con el checkout principal ni encuentran los worktrees. Comparar por identidad de archivo (`-ef`).
 
 ### Secretos
@@ -91,6 +89,7 @@ Reproducidas el 2026-12-29 en macOS; el detalle de cada una está en su sección
 - `th-review test` en Nx: con `exit` distinto de `0`, la cola de 20 líneas de `failures` trae ruido. Puede incluir warnings de lint de una tarea que no falló (cspell, `✖ N problems (0 errors, …)`, rutas de archivos) y repite el bloque `Failed tasks:` junto al resumen final de Nx (`Run duration`, `Cache`). Visto en una prueba real de `--projects` con Nx 23.2.1; pasa igual con `affected`.
 - `th-review`: `start.sh` y `draft.sh` repiten la plantilla inicial de `state.json` (`jq -n`, ~20 líneas); extraer un `new_state_json` a `lib.sh` para que no se desincronicen.
 - `th-review publish` — publish contra el head nuevo: si el diff del PR es idéntico al del borrador (`same_diff`), publicar contra el head nuevo de GitHub (y si cambió, pedir `th-review start`). En la v0.3.2 no se reprodujo el `422` por `commit_id` viejo, así que quedó fuera. Cómo reconocerlo si reaparece: un `422` distinto de las causas conocidas cuyo mensaje termine en `(PR head moved since the draft: <old> -> <new>)`; reabrir la idea con ese mensaje como evidencia.
+- `th-review test`: con `out` exportada en el entorno, podría fallar con «Argument list too long», porque en bash 3.2 una variable `local` hereda el export y `test.sh` guarda ahí un JSON que puede ser grande; deducido del código, sin reproducir.
 
 ## Revisión cruzada del plan
 
@@ -177,7 +176,6 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
 - Versionar cada skill por separado con release-please: un paquete por skill en `release-please-config.json` (tag `<skill>-vX.Y.Z` y changelog propio) y `exclude-paths` en el paquete raíz. Mientras `install.sh` instale el kit completo, esa versión solo informa.
 - Lint de skills más estricto: comprobar `description` y `disable-model-invocation` en los skills con efectos secundarios.
 - Test de `list --remote` con el fetch fallando: fuerza el fallo con un archivo `.lock`, que solo bloquea con el backend de refs `files`. Cuando `reftable` sea el predeterminado de git, condicionarlo con `git rev-parse --show-ref-format` o buscar otra forma de hacer fallar el fetch.
-- `tests/smoke/review-test.sh` falla con «Argument list too long» si el entorno trae exportada una variable `out`: al reasignarla sigue exportada, y con una salida grande supera el límite de tamaño del entorno. Basta con quitarla (`unset out`) al empezar, como ya hace `tests/lib.sh` con otras variables.
 
 ## Transversal
 
