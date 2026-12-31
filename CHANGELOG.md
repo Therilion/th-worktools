@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.5](https://github.com/Therilion/th-worktools/compare/v0.3.4...v0.3.5) (2026-12-31)
+
+
+### Features
+
+* add uninstall.sh to remove kit symlinks ([#92](https://github.com/Therilion/th-worktools/issues/92)) ([3322e0c](https://github.com/Therilion/th-worktools/commit/3322e0c90c19232fc9d691095a52056968e8f183))
+
+
+### Bug Fixes
+
+* **th-pr-review:** verify citations and isolate security tests ([#87](https://github.com/Therilion/th-worktools/issues/87)) ([e6b6cbf](https://github.com/Therilion/th-worktools/commit/e6b6cbfc99bc423248bdac9aae2f128aa8fcd115))
+* **th-worktree:** check local state before closing or creating ([#89](https://github.com/Therilion/th-worktools/issues/89)) ([fa64140](https://github.com/Therilion/th-worktools/commit/fa64140e63b9e0b367348eef1bdcb0064c7b0135))
+* **th-worktree:** reject keep prefixes and flag missing worktrees ([#93](https://github.com/Therilion/th-worktools/issues/93)) ([8431bfd](https://github.com/Therilion/th-worktools/commit/8431bfd8566e9fd420fed85d1822a1e94974a06f))
+
 ## [0.3.4](https://github.com/Therilion/th-worktools/compare/v0.3.3...v0.3.4) (2026-12-24)
 
 
