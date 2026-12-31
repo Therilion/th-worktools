@@ -91,9 +91,36 @@ Reproducidas el 2026-12-29 en macOS; el detalle de cada una está en su sección
 - `th-review publish` — publish contra el head nuevo: si el diff del PR es idéntico al del borrador (`same_diff`), publicar contra el head nuevo de GitHub (y si cambió, pedir `th-review start`). En la v0.3.2 no se reprodujo el `422` por `commit_id` viejo, así que quedó fuera. Cómo reconocerlo si reaparece: un `422` distinto de las causas conocidas cuyo mensaje termine en `(PR head moved since the draft: <old> -> <new>)`; reabrir la idea con ese mensaje como evidencia.
 - `th-review test`: con `out` exportada en el entorno, podría fallar con «Argument list too long», porque en bash 3.2 una variable `local` hereda el export y `test.sh` guarda ahí un JSON que puede ser grande; deducido del código, sin reproducir.
 
-## Revisión cruzada del plan
+## Flujo de una historia (`th-dev-flow`, candidata a la v0.4.0)
 
-Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo revisa antes de implementar: busca lo que el primero no vio y entrega correcciones con evidencia. Reemplaza a `th-evaluate` (abajo). Antes de volverlo skill, probarlo a mano en los próximos desarrollos con el prompt base de abajo.
+Un skill que lleva una historia ya elegida hasta el PR: el agente principal coordina, otros agentes escriben el código y revisan. Une la revisión cruzada del plan (abajo) y la idea `th-pair-lead`.
+
+- **Evidencia** (historial de sesiones, 2026-12-29): 13 historias de la v0.3.3 a la v0.3.5 pasaron por la revisión cruzada, con unos 134 hallazgos y unos 116 aceptados enteros o en parte. Los contó el mismo agente que escribió cada plan, así que puede haber sesgo. El code review posterior encontró fallos graves que ella no vio. Las historias de la v0.3.4 y la v0.3.5 repiten casi los mismos ocho pasos, con encargos de 10.000 a 15.000 caracteres escritos cada vez.
+- **Subcomandos** (decididos el 2026-12-30), uno por fase; cada uno se puede usar suelto, se detiene al terminar y sugiere el siguiente. El usuario elige cuáles necesita: con un plan de OpenSpec, por ejemplo, bastan `plan-review` y `run`.
+  - `plan <historia>`: crea o expande la historia, hace la revisión cruzada y muestra el triage.
+  - `plan-review <plan>`: solo la revisión cruzada y el triage de un plan ya escrito por otro medio (p. ej. OpenSpec). Es el mismo paso que usa `plan`.
+  - `run <plan>`: implementa el plan aprobado con los ejecutores, corre las comprobaciones y termina con el paso de `code-review`.
+  - `code-review`: otro agente, sin contexto de la historia, revisa los cambios de la rama (también los archivos nuevos sin commit); triage y corrección de lo que apruebe el usuario. Suelto sirve para evaluar cambios puntuales sin pasar por `th-pr-review`.
+  - `publish`: mira lo que hay para publicar en la rama y prepara los commits, el título y la descripción según las reglas del repo y su plantilla de PR, si hay. Si el desarrollo no se hizo con este skill, resume los cambios y pregunta si la descripción es correcta. Espera el OK antes del push y de abrir el PR con `gh`; después mira una vez la CI. Sin `gh`, da el texto para abrirlo a mano. Nunca hace merge ni cierra el worktree. Revisar el PR ya abierto es tarea de `th-pr-review`.
+  - Por defecto espera el OK del usuario tras cada triage; seguir sin parar es opcional.
+- **Sin estado compartido entre subcomandos:** cada uno parte de lo que recibe o de lo que hay en la rama. `plan` escribe un archivo y da su ruta; `plan-review` y `run` reciben esa ruta o la de otro plan; `code-review` y `publish` leen el diff y los commits. Por decidir: la carpeta del plan, fuera del repo y que no se borre sola.
+- **Fuera:** elegir la próxima historia (ver «Próximo paso y backlog») y coordinar varias; varias historias de un hito se llevan a mano o con una sesión central que lance una sesión por historia.
+- **Un solo skill** (decidido el 2026-12-30), con un archivo en `references/` por rol (análisis, revisor del plan, ejecutor, revisor de código). Cada rol puede ir con otro modelo, porque el encargo de cada agente apunta a su archivo, y cada parte se usa suelta con un subcomando. Se descartó hacer varios: habría que duplicar la configuración (los skills no comparten archivos), y un skill con `disable-model-invocation` no se puede invocar desde otro.
+- **Modelos por rol:** un `.conf` en `~/.config/th-worktools/` con agente, modelo y esfuerzo para cada rol. Si agy no está disponible, se cambia la línea por un modelo de Claude u otro. Si el agente configurado falta, avisar y parar, sin cambiar de modelo en silencio.
+- **Orca:** es la forma actual de lanzar los agentes, pero tiene que ser opcional (§1 de la constitución). Por comprobar: sin Orca, lanzar cada rol con el modo no interactivo de su CLI (`claude -p`, `agy --print`).
+- **`story` y `pair`:** vienen de [hola-ai](https://github.com/nschurmann/hola-ai) (MIT) y no están en el kit. Propuesta: una versión propia de `story` en `references/`, con lo que hoy se añade a mano en cada encargo (comprobar la premisa, sitios que toca el cambio, decisiones abiertas); de `pair`, solo la lista de tests aprobada y el ciclo test → fallo → código mínimo. Si se copia una parte sustancial, incluir su aviso de copyright y licencia.
+- **Cómo llegar:** primero una versión local que reemplace a `delegar-story`, usada en las historias de la v0.3.6 y en un ticket del trabajo, porque casi toda la evidencia sale de este repo. Si funciona con encargos cortos, pasa al kit; si no, publicar solo `plan`.
+- **Aprendizajes de la story 3**, donde se probó a mano la delegación (era `th-pair-lead`):
+  - Haiku sirve para refactors mecánicos con la spec cerrada; Sonnet, para TDD con casos de borde y criterio propio.
+  - Un commit por paso, nunca pedir varios pasos en tanda: si no, el refactor se mezcla con el fix y no se puede separar.
+  - Exigir que el test se escriba antes que el código: el RED obtenido corriendo el test contra el código viejo es un TDD menos estricto.
+  - Incluir en la lista de tests inicial los casos de borde (directorio borrado, estado desconocido, archivos ignorados, rama en dos worktrees); en la story 3 aparecieron recién en los reviews y costaron dos rondas extra.
+  - Tras cada review, mostrar el triage (corregir ahora o mandar a Ideas) y esperar la aprobación del usuario antes de delegar los fixes.
+  - Los subagentes son una extensión de Claude Code: el skill debe seguir funcionando en Antigravity si la ignora (§4 del plan), por ejemplo haciendo el ciclo el propio agente.
+
+### Revisión cruzada del plan
+
+Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo revisa antes de implementar: busca lo que el primero no vio y entrega correcciones con evidencia. Reemplaza a `th-evaluate` (abajo). Sería un paso de `th-dev-flow`, no un skill aparte; mientras tanto se usa a mano con el prompt base de abajo.
 
 - **Evidencia:** en un ticket del trabajo, Opus escribió el plan con OpenSpec (proposal, specs, design y tasks) y agy (Gemini, high) lo revisó en una ronda de minutos. Dio 8 must-fix, 7 should-improve y 3 nits, y se aceptaron todos tras verificarlos en el código. Entre lo que el primer plan no vio: un separador de mensajes que también aparece dentro de los mensajes (el parser los partía mal), un fixture sin un campo que el diseño daba por seguro (el round-trip cambiaba los datos sin avisar) y un componente que ya existía. Ruido bajo, porque cada hallazgo traía una referencia comprobable.
 - **Por qué funciona mejor que el trío:** el revisor critica un plan concreto y terminado, no una idea en el aire, y lo hace otro modelo, con otros puntos ciegos.
@@ -107,7 +134,6 @@ Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo rev
   - Conclusión: sirve para encontrar huecos en una historia detallada antes de escribir código. Falta un control para saber si el mérito es de usar otro modelo o de una segunda lectura: el mismo prompt con un Opus nuevo sobre las mismas historias.
 - **Mejoras al prompt por probar:** definir `must-fix` (el plan, tal como está escrito, incumple un criterio o da un resultado falso); no repetir una decisión abierta sin un dato nuevo; citar la función o el texto además de la línea, porque varias líneas citadas no correspondían; y seguir cada mensaje o código de salida del que dependan otras instrucciones.
 - **Encaje con worktrees:** si la herramienta de specs guarda su directorio ignorado en el checkout principal, se enlaza con `link` en el `.conf` de `th-worktree` (y el aviso `is ignored only as a directory` indica añadirlo al exclude local).
-- **Nombres posibles:** `th-plan-review` (dice qué hace y sigue el patrón de `th-pr-review`), `th-second-opinion` (la idea de pedir otra opinión) o `th-crosscheck` (corto, pero menos explícito).
 - **Prompt base del revisor** (rellenar lo que va entre `<>`):
   ```
   Revisa este plan antes de que se implemente. Solo lectura: no modifiques
@@ -137,6 +163,13 @@ Un agente escribe el plan de un desarrollo y otro agente, de otro modelo, lo rev
   con correcciones, o hay que replantearlo?
   ```
   Tras aplicar las correcciones, una segunda pasada corta: «Revisa solo el diff de las correcciones al plan: ¿resuelven los must-fix sin introducir nada nuevo?».
+
+## Próximo paso y backlog (skill aparte, sin nombre)
+
+Un skill separado de `th-dev-flow` que decide qué historia hacer; `th-dev-flow` la desarrolla. No entra en la v0.4.0.
+
+- **Próximo paso:** leer el contexto del proyecto (plan en curso, ideas, PRs abiertos) y sugerir qué hacer ahora.
+- **Backlog:** ayudar a dividir un feature nuevo en historias, como `backlog` de [hola-ai](https://github.com/nschurmann/hola-ai).
 
 ## Revisión de PR con subagentes (`th-pr-review-2`)
 
@@ -188,10 +221,3 @@ Idea original: tres agentes con roles distintos (defensor, atacante, indeciso) a
   - Agrupar wikis planas de más de 100 páginas (ver la idea de `th-repo-context`).
   - `--changed` por dependencia: si la rama toca un `package.json` o importa un SDK, mostrar las páginas que lo mencionan; incluir el README del paquete en `node_modules` (hoy el agente lo lee a mano).
 - MCP de documentación: un servidor MCP al que se le enlaza la documentación local (p. ej. `.wiki`) y que responde preguntas sobre ella con otro modelo o agente, para ahorrar tokens del modelo principal. Podría reemplazar o complementar `th-repo-context`.
-- Skill `th-pair-lead` (nombre tentativo): el agente principal hace de TL y delega cada ciclo TDD a un subagente «driver» (definido en `.claude/agents/`, con modelo y esfuerzo propios). Objetivo a futuro: un flujo autónomo de agentes que desarrolle un feature completo, del plan a la revisión. Aprendizajes de la story 3, donde se probó a mano:
-  - Haiku sirve para refactors mecánicos con la spec cerrada; Sonnet, para TDD con casos de borde y criterio propio.
-  - Un commit por paso, nunca pedir varios pasos en tanda: si no, el refactor se mezcla con el fix y no se puede separar.
-  - Exigir que el test se escriba antes que el código: el RED obtenido corriendo el test contra el código viejo es un TDD menos estricto.
-  - Incluir en la lista de tests inicial los casos de borde (directorio borrado, estado desconocido, archivos ignorados, rama en dos worktrees); en la story 3 aparecieron recién en los reviews y costaron dos rondas extra.
-  - Tras cada review, mostrar el triage (corregir ahora o mandar a Ideas) y esperar la aprobación del usuario antes de delegar los fixes.
-  - Los subagentes son una extensión de Claude Code: el skill debe seguir funcionando en Antigravity si la ignora (§4 del plan), por ejemplo haciendo el ciclo el propio agente.
